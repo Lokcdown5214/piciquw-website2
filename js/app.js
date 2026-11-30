@@ -17,14 +17,8 @@ let state = {
     productImageFile: null,
     checkoutProductId: null,
     marketCategory: 'ALL',
-    marketSettings: {
-        popular_title: 'PO paling laris',
-        popular_subtitle: 'Lagi diserbu buyer lain',
-        deals_title: 'Harga tergokil, murce parah',
-        deals_subtitle: 'Dompet aman, hati senang',
-        popular_limit: 8,
-        deals_limit: 8
-    },
+    marketSections: [],
+    marketSectionItems: [],
     // Sengaja kosong: kalau data payment_settings gagal dimuat, customer tidak boleh
     // melihat nomor rekening karangan. UI menampilkan pesan "hubungi admin" saja.
     paymentSettings: {
@@ -128,18 +122,20 @@ function showDataError(message) {
 async function fetchAllData() {
     if (!sb) return;
     try {
-        const [batchesRes, settingsRes, paymentRes, productsRes, marketRes] = await Promise.all([
+        const [batchesRes, settingsRes, paymentRes, productsRes, sectionsRes, sectionItemsRes] = await Promise.all([
             sb.from('batches').select('*'),
             sb.from('country_settings').select('*'),
             sb.from('payment_settings').select('*').eq('id', 'default').maybeSingle(),
             sb.from('products').select('*').order('created_at', { ascending: false }),
-            sb.from('market_settings').select('*').eq('id', 'default').maybeSingle()
+            sb.from('market_sections').select('*').order('display_order', { ascending: true }),
+            sb.from('market_section_products').select('*')
         ]);
 
         // Produk marketplace dibuat non-fatal: kalau tabelnya belum ada / gagal dimuat,
         // batch & tagihan tetap jalan (marketplace cuma tampil kosong).
         if (productsRes.error) console.warn('Gagal memuat produk marketplace:', productsRes.error.message);
-        if (marketRes.error) console.warn('Gagal memuat pengaturan marketplace:', marketRes.error.message);
+        if (sectionsRes.error) console.warn('Gagal memuat baris rekomendasi:', sectionsRes.error.message);
+        if (sectionItemsRes.error) console.warn('Gagal memuat isi baris rekomendasi:', sectionItemsRes.error.message);
 
         if (batchesRes.error || settingsRes.error || paymentRes.error) {
             throw batchesRes.error || settingsRes.error || paymentRes.error;
@@ -164,7 +160,8 @@ async function fetchAllData() {
         }
 
         if (productsRes.data) state.products = productsRes.data;
-        if (marketRes.data) state.marketSettings = { ...state.marketSettings, ...marketRes.data };
+        if (sectionsRes.data) state.marketSections = sectionsRes.data;
+        if (sectionItemsRes.data) state.marketSectionItems = sectionItemsRes.data;
 
         if (state.user) {
             state.invoices = await fetchAllInvoicesPaged();
@@ -2004,12 +2001,17 @@ document.getElementById('confirm-delete-btn').addEventListener('click', async ()
     deleteTarget = { type: null, id: null };
     closeModal('delete-modal');
 
-    const table = type === 'invoice' ? 'invoices' : type === 'product' ? 'products' : 'batches';
+    const tableMap = { invoice: 'invoices', product: 'products', market_section: 'market_sections' };
+    const table = tableMap[type] || 'batches';
     const { error } = await sb.from(table).delete().eq('id', id);
     if (error) {
         showToast('Gagal menghapus data.', 'error');
     } else {
         await fetchAllData();
+        // Baris yang dihapus juga harus hilang dari daftar "Kelola Section" yang sedang terbuka.
+        if (!document.getElementById('section-manager-modal')?.classList.contains('hidden')) {
+            renderSectionManagerList();
+        }
         showToast('Data berhasil dihapus.');
     }
 });
@@ -2209,89 +2211,303 @@ function marketCardHtml(product, compact = false) {
         </div>`;
 }
 
+const SECTION_SORT_LABELS = {
+    manual: 'Sesuai urutan saya',
+    sold: 'Terjual terbanyak',
+    price_asc: 'Harga termurah',
+    newest: 'Produk terbaru'
+};
+
+let sectionDraft = null;
+
+function getSectionsSorted() {
+    return (state.marketSections || [])
+        .slice()
+        .sort((a, b) => (Number(a.display_order) || 0) - (Number(b.display_order) || 0));
+}
+
+function getSectionItems(sectionId) {
+    return (state.marketSectionItems || [])
+        .filter(item => item.section_id === sectionId)
+        .sort((a, b) => (Number(a.position) || 0) - (Number(b.position) || 0));
+}
+
+// Produk pada satu baris: hanya yang dipilih admin, urut sesuai sort_mode.
+function getSectionProducts(section) {
+    const byId = new Map(getMarketBaseProducts().map(p => [p.id, p]));
+    const items = getSectionItems(section.id);
+    const positions = new Map(items.map((item, index) => [item.product_id, index]));
+
+    const selected = items.map(item => byId.get(item.product_id)).filter(Boolean);
+    const mode = section.sort_mode || 'manual';
+
+    if (mode === 'sold') {
+        selected.sort((a, b) => (Number(b.sold_count) || 0) - (Number(a.sold_count) || 0));
+    } else if (mode === 'price_asc') {
+        selected.sort((a, b) => Number(a.price) - Number(b.price));
+    } else if (mode === 'newest') {
+        selected.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    } else {
+        selected.sort((a, b) => (positions.get(a.id) ?? 0) - (positions.get(b.id) ?? 0));
+    }
+
+    return selected.slice(0, Math.max(1, Number(section.max_items) || 8));
+}
+
+// Semua baris aktif dirender berurutan; baris kosong otomatis tidak tampil.
 function renderMarketFeatured() {
-    const settings = state.marketSettings || {};
-    const base = getMarketBaseProducts();
+    const container = document.getElementById('market-featured');
+    if (!container) return;
 
-    // "PO paling laris" diurutkan dari jumlah terjual, "Harga tergokil" dari harga termurah.
-    const popular = base
-        .filter(p => p.is_popular)
-        .sort((a, b) => (Number(b.sold_count) || 0) - (Number(a.sold_count) || 0))
-        .slice(0, Number(settings.popular_limit) || 8);
+    container.innerHTML = getSectionsSorted()
+        .filter(section => section.is_active)
+        .map(section => {
+            const products = getSectionProducts(section);
+            if (products.length === 0) return '';
 
-    const deals = base
-        .filter(p => p.is_deal)
-        .sort((a, b) => Number(a.price) - Number(b.price))
-        .slice(0, Number(settings.deals_limit) || 8);
+            return `
+                <section>
+                    <div class="flex items-end justify-between gap-3 mb-3">
+                        <div class="min-w-0">
+                            <h2 class="font-display font-black text-lg sm:text-2xl text-slate-800">${escapeHtml(section.title || '')}</h2>
+                            ${section.subtitle ? `<p class="text-[11px] sm:text-sm text-slate-500 font-medium">${escapeHtml(section.subtitle)}</p>` : ''}
+                        </div>
+                        <button type="button" data-market-see-all class="text-xs sm:text-sm font-extrabold text-orange-600 hover:text-orange-700 shrink-0 transition">Lihat semua</button>
+                    </div>
+                    <div class="flex gap-3 sm:gap-4 overflow-x-auto pb-2 snap-x">
+                        ${products.map(p => marketCardHtml(p, true)).join('')}
+                    </div>
+                </section>`;
+        })
+        .join('');
 
-    renderMarketRow('popular', settings.popular_title, settings.popular_subtitle, popular);
-    renderMarketRow('deals', settings.deals_title, settings.deals_subtitle, deals);
+    lucide.createIcons();
 }
 
-function renderMarketRow(key, title, subtitle, products) {
-    const section = document.getElementById(`market-${key}-section`);
-    const track = document.getElementById(`market-${key}-track`);
-    const titleEl = document.getElementById(`market-${key}-title`);
-    const subtitleEl = document.getElementById(`market-${key}-subtitle`);
-    if (!section || !track || !titleEl || !subtitleEl) return;
+// ---------- Admin: kelola baris rekomendasi ----------
 
-    titleEl.textContent = title || '';
-    subtitleEl.textContent = subtitle || '';
-
-    const hasProducts = products.length > 0;
-    section.classList.toggle('hidden', !hasProducts);
-    track.innerHTML = hasProducts ? products.map(p => marketCardHtml(p, true)).join('') : '';
-}
-
-function openMarketSettingsModal() {
+function openSectionManagerModal() {
     if (!state.user) return;
-    const settings = state.marketSettings || {};
-
-    document.getElementById('ms-popular-title').value = settings.popular_title || '';
-    document.getElementById('ms-popular-subtitle').value = settings.popular_subtitle || '';
-    document.getElementById('ms-popular-limit').value = settings.popular_limit || 8;
-    document.getElementById('ms-deals-title').value = settings.deals_title || '';
-    document.getElementById('ms-deals-subtitle').value = settings.deals_subtitle || '';
-    document.getElementById('ms-deals-limit').value = settings.deals_limit || 8;
-
-    openModal('market-settings-modal');
+    renderSectionManagerList();
+    openModal('section-manager-modal');
 }
 
-async function handleSaveMarketSettings(e) {
+function renderSectionManagerList() {
+    const list = document.getElementById('section-manager-list');
+    if (!list) return;
+
+    const sections = getSectionsSorted();
+
+    if (sections.length === 0) {
+        list.innerHTML = `<p class="text-xs text-slate-400 font-medium text-center py-4">Belum ada baris. Klik "Tambah Section" untuk membuat baris pertama.</p>`;
+        return;
+    }
+
+    list.innerHTML = sections.map((section, index) => {
+        const count = getSectionItems(section.id).length;
+        const meta = [
+            `${count} produk`,
+            SECTION_SORT_LABELS[section.sort_mode] || SECTION_SORT_LABELS.manual,
+            section.is_active ? null : 'Disembunyikan',
+            count === 0 ? 'tidak tampil (kosong)' : null
+        ].filter(Boolean).join(' • ');
+
+        return `
+            <div class="flex items-center gap-2 p-2.5 rounded-2xl border-2 border-slate-200 bg-white">
+                <div class="flex flex-col gap-1 shrink-0">
+                    <button type="button" data-section-move="up" data-section-id="${escapeHtml(section.id)}" ${index === 0 ? 'disabled' : ''} class="w-6 h-6 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-black disabled:opacity-30">↑</button>
+                    <button type="button" data-section-move="down" data-section-id="${escapeHtml(section.id)}" ${index === sections.length - 1 ? 'disabled' : ''} class="w-6 h-6 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-black disabled:opacity-30">↓</button>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <p class="font-extrabold text-xs sm:text-sm text-slate-800 truncate">${escapeHtml(section.title || '(tanpa judul)')}</p>
+                    <p class="text-[10px] sm:text-[11px] text-slate-400 font-semibold truncate">${escapeHtml(meta)}</p>
+                </div>
+                <button type="button" data-section-edit="${escapeHtml(section.id)}" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-extrabold shrink-0">Edit</button>
+                <button type="button" data-delete-type="market_section" data-delete-id="${escapeHtml(section.id)}" data-delete-label="${escapeHtml(section.title || 'baris ini')}" class="px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 text-[11px] font-extrabold shrink-0">Hapus</button>
+            </div>`;
+    }).join('');
+
+    lucide.createIcons();
+}
+
+async function moveSection(sectionId, direction) {
+    if (!state.user || !sb) return;
+
+    const sections = getSectionsSorted();
+    const index = sections.findIndex(section => section.id === sectionId);
+    const target = direction === 'up' ? index - 1 : index + 1;
+    if (index < 0 || target < 0 || target >= sections.length) return;
+
+    [sections[index], sections[target]] = [sections[target], sections[index]];
+
+    // Tulis ulang seluruh urutan (1..n) supaya tidak terjebak di display_order yang sama.
+    const results = await Promise.all(sections.map((section, position) =>
+        sb.from('market_sections').update({ display_order: position + 1 }).eq('id', section.id)
+    ));
+
+    if (results.some(result => result.error)) {
+        showToast('Gagal mengubah urutan baris.', 'error');
+        return;
+    }
+
+    await fetchAllData();
+    renderSectionManagerList();
+}
+
+function openSectionEditorModal(sectionId) {
+    if (!state.user) return;
+
+    const section = sectionId ? getSectionsSorted().find(item => item.id === sectionId) : null;
+
+    sectionDraft = {
+        id: section ? section.id : null,
+        items: section ? getSectionItems(section.id).map(item => item.product_id) : []
+    };
+
+    const heading = document.getElementById('section-editor-heading');
+    if (heading) heading.textContent = section ? 'Edit Baris Rekomendasi' : 'Baris Rekomendasi Baru';
+
+    document.getElementById('section-title-input').value = section ? (section.title || '') : '';
+    document.getElementById('section-subtitle-input').value = section ? (section.subtitle || '') : '';
+    document.getElementById('section-sort-input').value = section ? (section.sort_mode || 'manual') : 'manual';
+    document.getElementById('section-max-input').value = section ? (Number(section.max_items) || 8) : 8;
+    document.getElementById('section-active-input').checked = section ? Boolean(section.is_active) : true;
+    document.getElementById('section-product-search').value = '';
+
+    renderSectionEditorLists();
+    openModal('section-editor-modal');
+}
+
+function closeSectionEditor() {
+    sectionDraft = null;
+    closeModal('section-editor-modal');
+}
+
+function renderSectionEditorLists() {
+    if (!sectionDraft) return;
+
+    const selectedList = document.getElementById('section-selected-list');
+    const pickerList = document.getElementById('section-picker-list');
+    if (!selectedList || !pickerList) return;
+
+    const products = state.products || [];
+    const byId = new Map(products.map(product => [product.id, product]));
+
+    const selectedHtml = sectionDraft.items.map((productId, index) => {
+        const product = byId.get(productId);
+        if (!product) return '';
+
+        return `
+            <div class="flex items-center gap-2 p-2 rounded-xl bg-white border border-slate-200">
+                <span class="text-[10px] font-black text-slate-400 w-3 shrink-0">${index + 1}</span>
+                <span class="min-w-0 flex-1 text-[11px] font-bold text-slate-700 truncate">${escapeHtml(product.name)}</span>
+                <button type="button" data-section-item-move="up" data-item-index="${index}" ${index === 0 ? 'disabled' : ''} class="w-6 h-6 rounded-lg bg-slate-100 text-[10px] font-black text-slate-600 disabled:opacity-30 shrink-0">↑</button>
+                <button type="button" data-section-item-move="down" data-item-index="${index}" ${index === sectionDraft.items.length - 1 ? 'disabled' : ''} class="w-6 h-6 rounded-lg bg-slate-100 text-[10px] font-black text-slate-600 disabled:opacity-30 shrink-0">↓</button>
+                <button type="button" data-section-item-remove="${index}" class="w-6 h-6 rounded-lg bg-rose-50 text-[11px] font-black text-rose-600 shrink-0">×</button>
+            </div>`;
+    }).join('');
+
+    selectedList.innerHTML = selectedHtml || `<p class="text-[11px] text-slate-400 font-medium">Belum ada produk dipilih.</p>`;
+
+    const keyword = (document.getElementById('section-product-search')?.value || '').trim().toLowerCase();
+    const available = products.filter(product =>
+        !sectionDraft.items.includes(product.id) &&
+        (!keyword || (product.name || '').toLowerCase().includes(keyword))
+    );
+
+    if (available.length === 0) {
+        pickerList.innerHTML = `<p class="text-[11px] text-slate-400 font-medium">${products.length === 0 ? 'Belum ada produk. Tambahkan produk dulu di panel admin.' : 'Tidak ada produk lain yang bisa ditambahkan.'}</p>`;
+        return;
+    }
+
+    pickerList.innerHTML = available.map(product => `
+        <button type="button" data-section-item-add="${escapeHtml(product.id)}" class="w-full flex items-center gap-2 p-2 rounded-xl bg-white border border-slate-200 hover:border-orange-300 hover:bg-orange-50 text-left transition">
+            <span class="min-w-0 flex-1 text-[11px] font-bold text-slate-700 truncate">${escapeHtml(product.name)}</span>
+            <span class="text-[10px] font-extrabold text-slate-400 shrink-0">${formatRupiah(product.price)}</span>
+            <span class="text-sm font-black text-orange-500 shrink-0">+</span>
+        </button>`).join('');
+}
+
+function addSectionItem(productId) {
+    if (!sectionDraft || !productId) return;
+    if (sectionDraft.items.includes(productId)) return;
+    sectionDraft.items.push(productId);
+    renderSectionEditorLists();
+}
+
+function removeSectionItem(index) {
+    if (!sectionDraft || index < 0 || index >= sectionDraft.items.length) return;
+    sectionDraft.items.splice(index, 1);
+    renderSectionEditorLists();
+}
+
+function moveSectionItem(index, direction) {
+    if (!sectionDraft) return;
+
+    const target = direction === 'up' ? index - 1 : index + 1;
+    if (target < 0 || target >= sectionDraft.items.length) return;
+
+    [sectionDraft.items[index], sectionDraft.items[target]] = [sectionDraft.items[target], sectionDraft.items[index]];
+    renderSectionEditorLists();
+}
+
+async function handleSaveSection(e) {
     e.preventDefault();
     if (!state.user || !sb) return;
 
-    const saveBtn = document.getElementById('market-settings-save-btn');
+    const title = document.getElementById('section-title-input').value.trim();
+    if (!title) {
+        showToast('Judul baris wajib diisi.', 'error');
+        return;
+    }
+
+    const saveBtn = document.getElementById('section-save-btn');
     saveBtn.disabled = true;
     saveBtn.textContent = 'Menyimpan...';
 
     try {
-        const clampLimit = (value) => Math.min(24, Math.max(1, Math.floor(Number(value) || 8)));
         const payload = {
-            popular_title: document.getElementById('ms-popular-title').value.trim() || 'PO paling laris',
-            popular_subtitle: document.getElementById('ms-popular-subtitle').value.trim(),
-            popular_limit: clampLimit(document.getElementById('ms-popular-limit').value),
-            deals_title: document.getElementById('ms-deals-title').value.trim() || 'Harga tergokil, murce parah',
-            deals_subtitle: document.getElementById('ms-deals-subtitle').value.trim(),
-            deals_limit: clampLimit(document.getElementById('ms-deals-limit').value)
+            title,
+            subtitle: document.getElementById('section-subtitle-input').value.trim(),
+            sort_mode: document.getElementById('section-sort-input').value,
+            max_items: Math.min(48, Math.max(1, Math.floor(Number(document.getElementById('section-max-input').value) || 8))),
+            is_active: document.getElementById('section-active-input').checked
         };
 
-        const { data, error } = await sb.from('market_settings').update(payload).eq('id', 'default').select();
-        if (error) throw error;
+        let sectionId = sectionDraft ? sectionDraft.id : null;
 
-        // Baris 'default' belum ada (SQL baru saja dijalankan) -> buat sekarang.
-        if (!data || data.length === 0) {
-            const { error: insertError } = await sb.from('market_settings').insert([{ id: 'default', ...payload }]);
+        if (sectionId) {
+            const { error } = await sb.from('market_sections').update(payload).eq('id', sectionId);
+            if (error) throw error;
+        } else {
+            const nextOrder = getSectionsSorted().reduce((max, section) => Math.max(max, Number(section.display_order) || 0), 0) + 1;
+            const { data, error } = await sb.from('market_sections')
+                .insert([{ ...payload, display_order: nextOrder }])
+                .select()
+                .single();
+            if (error) throw error;
+            sectionId = data.id;
+        }
+
+        // Susunan produk ditulis ulang supaya posisi sesuai urutan di editor.
+        const { error: clearError } = await sb.from('market_section_products').delete().eq('section_id', sectionId);
+        if (clearError) throw clearError;
+
+        const items = sectionDraft ? sectionDraft.items : [];
+        if (items.length > 0) {
+            const rows = items.map((productId, position) => ({ section_id: sectionId, product_id: productId, position }));
+            const { error: insertError } = await sb.from('market_section_products').insert(rows);
             if (insertError) throw insertError;
         }
 
-        state.marketSettings = { ...state.marketSettings, ...payload };
-        closeModal('market-settings-modal');
-        renderMarketplace();
-        showToast('Judul baris rekomendasi disimpan!');
+        sectionDraft = null;
+        closeModal('section-editor-modal');
+        await fetchAllData();
+        renderSectionManagerList();
+        showToast('Baris rekomendasi disimpan!');
     } catch (err) {
-        console.error('Simpan pengaturan marketplace error:', err);
-        showToast(err?.message || 'Gagal menyimpan pengaturan.', 'error');
+        console.error('Simpan baris rekomendasi error:', err);
+        showToast(err?.message || 'Gagal menyimpan baris rekomendasi.', 'error');
     } finally {
         saveBtn.disabled = false;
         saveBtn.textContent = 'Simpan';
@@ -2389,8 +2605,6 @@ function openProductModal(id) {
     document.getElementById('product-stock-input').value = product ? Number(product.stock) : '';
     document.getElementById('product-category-input').value = product ? (product.category || '') : '';
     document.getElementById('product-sold-input').value = product ? (Number(product.sold_count) || 0) : 0;
-    document.getElementById('product-popular-input').checked = product ? Boolean(product.is_popular) : false;
-    document.getElementById('product-deal-input').checked = product ? Boolean(product.is_deal) : false;
     document.getElementById('product-desc-input').value = product ? (product.description || '') : '';
     document.getElementById('product-image-url-input').value = product ? (product.image_url || '') : '';
     document.getElementById('product-active-input').checked = product ? Boolean(product.is_active) : true;
@@ -2455,8 +2669,6 @@ async function handleSaveProduct(e) {
             price: Number(document.getElementById('product-price-input').value) || 0,
             stock: Math.max(0, Math.floor(Number(document.getElementById('product-stock-input').value) || 0)),
             sold_count: Math.max(0, Math.floor(Number(document.getElementById('product-sold-input').value) || 0)),
-            is_popular: document.getElementById('product-popular-input').checked,
-            is_deal: document.getElementById('product-deal-input').checked,
             image_url: imageUrl || null,
             is_active: document.getElementById('product-active-input').checked
         };
@@ -2614,6 +2826,36 @@ document.addEventListener('click', (e) => {
     const categoryChip = e.target.closest('[data-market-category]');
     if (categoryChip) {
         setMarketCategory(categoryChip.dataset.marketCategory);
+        return;
+    }
+
+    const sectionEdit = e.target.closest('[data-section-edit]');
+    if (sectionEdit) {
+        openSectionEditorModal(sectionEdit.dataset.sectionEdit);
+        return;
+    }
+
+    const sectionMove = e.target.closest('[data-section-move]');
+    if (sectionMove) {
+        moveSection(sectionMove.dataset.sectionId, sectionMove.dataset.sectionMove);
+        return;
+    }
+
+    const sectionItemMove = e.target.closest('[data-section-item-move]');
+    if (sectionItemMove) {
+        moveSectionItem(Number(sectionItemMove.dataset.itemIndex), sectionItemMove.dataset.sectionItemMove);
+        return;
+    }
+
+    const sectionItemRemove = e.target.closest('[data-section-item-remove]');
+    if (sectionItemRemove) {
+        removeSectionItem(Number(sectionItemRemove.dataset.sectionItemRemove));
+        return;
+    }
+
+    const sectionItemAdd = e.target.closest('[data-section-item-add]');
+    if (sectionItemAdd) {
+        addSectionItem(sectionItemAdd.dataset.sectionItemAdd);
         return;
     }
 

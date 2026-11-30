@@ -174,8 +174,6 @@ create table if not exists public.products (
     image_url          text,
     is_active          boolean not null default true,
     sold_count         integer not null default 0 check (sold_count >= 0),
-    is_popular         boolean not null default false,   -- tampil di baris "PO paling laris"
-    is_deal            boolean not null default false,   -- tampil di baris "Harga tergokil"
     created_at         timestamptz not null default now(),
     updated_at_server  timestamptz not null default now()
 );
@@ -186,8 +184,6 @@ alter table public.products add column if not exists stock             integer n
 alter table public.products add column if not exists image_url         text;
 alter table public.products add column if not exists is_active         boolean not null default true;
 alter table public.products add column if not exists sold_count        integer not null default 0;
-alter table public.products add column if not exists is_popular        boolean not null default false;
-alter table public.products add column if not exists is_deal           boolean not null default false;
 alter table public.products add column if not exists updated_at_server timestamptz not null default now();
 
 -- 1i. Catatan pembuatan pesanan marketplace (untuk membatasi spam pesanan)
@@ -200,17 +196,37 @@ create table if not exists public.order_requests (
 create index if not exists order_requests_key_time_idx
     on public.order_requests (client_key, created_at desc);
 
--- 1j. Pengaturan baris rekomendasi marketplace (judul bisa diubah admin)
-create table if not exists public.market_settings (
-    id                text primary key,
-    popular_title     text not null default 'PO paling laris',
-    popular_subtitle  text not null default 'Lagi diserbu buyer lain',
-    deals_title       text not null default 'Harga tergokil, murce parah',
-    deals_subtitle    text not null default 'Dompet aman, hati senang',
-    popular_limit     integer not null default 8 check (popular_limit between 1 and 24),
-    deals_limit       integer not null default 8 check (deals_limit between 1 and 24)
+-- 1j. Baris rekomendasi marketplace (jumlah baris bebas, diatur admin)
+create table if not exists public.market_sections (
+    id            uuid primary key default gen_random_uuid(),
+    title         text not null default '',
+    subtitle      text not null default '',
+    sort_mode     text not null default 'manual'
+                  check (sort_mode in ('manual', 'sold', 'price_asc', 'newest')),
+    max_items     integer not null default 8 check (max_items between 1 and 48),
+    display_order integer not null default 1,
+    is_active     boolean not null default true,
+    created_at    timestamptz not null default now()
 );
-insert into public.market_settings (id) values ('default') on conflict (id) do nothing;
+
+-- Produk mana masuk baris mana (satu produk boleh ada di beberapa baris)
+create table if not exists public.market_section_products (
+    section_id uuid not null references public.market_sections (id) on delete cascade,
+    product_id uuid not null references public.products (id) on delete cascade,
+    position   integer not null default 0,
+    primary key (section_id, product_id)
+);
+
+create index if not exists market_section_products_section_idx
+    on public.market_section_products (section_id, position);
+
+-- Isi awal dua baris (hanya kalau belum ada baris sama sekali)
+insert into public.market_sections (title, subtitle, sort_mode, max_items, display_order)
+select * from (values
+    ('PO paling laris', 'Lagi diserbu buyer lain', 'sold', 8, 1),
+    ('Harga tergokil, murce parah', 'Dompet aman, hati senang', 'price_asc', 8, 2)
+) as v (title, subtitle, sort_mode, max_items, display_order)
+where not exists (select 1 from public.market_sections);
 
 -- Kode tagihan selalu disimpan HURUF BESAR tanpa spasi di ujung
 create or replace function public.normalize_invoice_code()
@@ -313,7 +329,7 @@ begin
     for r in
         select policyname, tablename from pg_policies
          where schemaname = 'public'
-           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'order_requests', 'market_settings')
+           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'order_requests', 'market_sections', 'market_section_products')
     loop
         execute format('drop policy %I on public.%I', r.policyname, r.tablename);
     end loop;
@@ -336,7 +352,8 @@ alter table public.invoice_lookup_misses  enable row level security;   -- hanya 
 alter table public.proof_uploads          enable row level security;   -- tanpa policy: hanya lewat fungsi
 alter table public.products               enable row level security;
 alter table public.order_requests         enable row level security;   -- tanpa policy: hanya lewat fungsi
-alter table public.market_settings        enable row level security;
+alter table public.market_sections        enable row level security;
+alter table public.market_section_products enable row level security;
 
 -- Batch, status negara, info pembayaran: semua orang boleh melihat, hanya admin yang boleh mengubah
 create policy "batches_baca_publik"          on public.batches          for select to anon, authenticated using (true);
@@ -366,9 +383,15 @@ create policy "products_admin_semua" on public.products
     for all to authenticated
     using ((select public.is_admin())) with check ((select public.is_admin()));
 
-create policy "market_settings_baca_publik" on public.market_settings
+create policy "market_sections_baca_publik" on public.market_sections
     for select to anon, authenticated using (true);
-create policy "market_settings_admin_ubah" on public.market_settings
+create policy "market_sections_admin_ubah" on public.market_sections
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
+create policy "market_section_products_baca_publik" on public.market_section_products
+    for select to anon, authenticated using (true);
+create policy "market_section_products_admin_ubah" on public.market_section_products
     for all to authenticated
     using ((select public.is_admin())) with check ((select public.is_admin()));
 
@@ -390,8 +413,10 @@ revoke all on public.order_requests from anon, authenticated;
 grant select on public.products to anon, authenticated;
 grant insert, update, delete on public.products to authenticated;
 
-grant select on public.market_settings to anon, authenticated;
-grant insert, update, delete on public.market_settings to authenticated;
+grant select on public.market_sections to anon, authenticated;
+grant insert, update, delete on public.market_sections to authenticated;
+grant select on public.market_section_products to anon, authenticated;
+grant insert, update, delete on public.market_section_products to authenticated;
 
 grant execute on function public.is_admin() to anon, authenticated;
 
@@ -855,7 +880,7 @@ declare
     t text;
 begin
     if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products', 'market_settings'] loop
+        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products', 'market_sections', 'market_section_products'] loop
             if not exists (
                 select 1 from pg_publication_tables
                  where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
