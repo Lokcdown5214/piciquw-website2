@@ -20,6 +20,9 @@
 --   5. Unggahan bukti bayar dibatasi: maks 20 file/jam per IP (dicek di policy
 --      storage, jadi tetap berlaku walau upload dilakukan langsung ke API) dan
 --      maks 3 kali per tagihan per 24 jam (dicek di RPC).
+--   6. Saat customer unggah ulang bukti bayar, file bukti LAMA dihapus (oleh
+--      website, setelah bukti baru tersimpan). Policy delete hanya mengizinkan
+--      file yang diunggah dari jaringan yang sama dan bukan bukti tagihan Lunas.
 --  Jalankan ulang file ini kalau perubahan di atas mau dipakai di Supabase.
 --
 --  CARA PAKAI
@@ -149,10 +152,13 @@ create table if not exists public.proof_uploads (
     client_key   text not null default 'unknown',
     created_at   timestamptz not null default now()
 );
+alter table public.proof_uploads add column if not exists object_name text;   -- "proofs/<file>.jpg";
 create index if not exists proof_uploads_key_time_idx
     on public.proof_uploads (client_key, created_at desc);
 create index if not exists proof_uploads_invoice_time_idx
     on public.proof_uploads (invoice_code, created_at desc);
+create index if not exists proof_uploads_object_idx
+    on public.proof_uploads (object_name);
 
 -- Kode tagihan selalu disimpan HURUF BESAR tanpa spasi di ujung
 create or replace function public.normalize_invoice_code()
@@ -340,7 +346,9 @@ $$;
 -- 4g. Batas unggah bukti bayar per jaringan: maks 20 file per jam per IP.
 --     Dipanggil dari policy storage (bukan dari website), jadi tetap berlaku
 --     walau ada yang mengunggah langsung ke API storage tanpa lewat halaman.
-create or replace function public.register_proof_upload()
+drop function if exists public.register_proof_upload();
+
+create or replace function public.register_proof_upload(p_name text)
 returns boolean
 language plpgsql
 security definer
@@ -365,9 +373,42 @@ begin
             using errcode = 'P0001';
     end if;
 
-    insert into public.proof_uploads (client_key) values (v_key);
+    insert into public.proof_uploads (client_key, object_name) values (v_key, p_name);
     delete from public.proof_uploads d where d.created_at < now() - interval '7 days';
     return true;
+end;
+$$;
+
+-- 4h. Izin menghapus file bukti LAMA: hanya untuk file yang diunggah dari jaringan yang
+--     sama (tercatat di proof_uploads) dan bukan bukti yang menempel pada tagihan Lunas.
+create or replace function public.can_delete_proof(p_name text)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+    v_key text := public.request_client_key();
+begin
+    if public.is_admin() then
+        return true;
+    end if;
+
+    if exists (
+        select 1 from public.invoices i
+         where i.status = 'Lunas'
+           and i.proof_url like '%/' || p_name
+    ) then
+        return false;
+    end if;
+
+    return exists (
+        select 1 from public.proof_uploads u
+         where u.object_name = p_name
+           and u.client_key = v_key
+           and u.created_at > now() - interval '3 days'
+    );
 end;
 $$;
 
@@ -540,7 +581,8 @@ as $$
 $$;
 
 -- Hanya fungsi untuk website yang boleh dipanggil dari luar; fungsi bantu hanya dipakai di dalam database
-revoke all on function public.register_proof_upload()                              from public;
+revoke all on function public.register_proof_upload(text)                          from public;
+revoke all on function public.can_delete_proof(text)                               from public;
 revoke all on function public.request_client_key()                                  from public, anon, authenticated;
 revoke all on function public.check_lookup_throttle()                               from public, anon, authenticated;
 revoke all on function public.get_customer_invoice(text)                            from public;
@@ -548,7 +590,8 @@ revoke all on function public.set_customer_delivery_option(text, text)          
 revoke all on function public.submit_customer_payment_proof(text, text, text, text) from public;
 revoke all on function public.server_now()                                          from public;
 
-grant execute on function public.register_proof_upload()                             to anon, authenticated;
+grant execute on function public.register_proof_upload(text)                         to anon, authenticated;
+grant execute on function public.can_delete_proof(text)                              to anon, authenticated;
 grant execute on function public.get_customer_invoice(text)                            to anon, authenticated;
 grant execute on function public.set_customer_delivery_option(text, text)              to anon, authenticated;
 grant execute on function public.submit_customer_payment_proof(text, text, text, text) to anon, authenticated;
@@ -573,7 +616,17 @@ create policy "piciquw_unggah_bukti_bayar" on storage.objects
         bucket_id = 'piciquw-uploads'
         and (storage.foldername(name))[1] = 'proofs'
         and name ~* '\.jpg$'
-        and (select public.register_proof_upload())   -- batasi spam upload per IP
+        and (select public.register_proof_upload(name))   -- batasi spam upload per IP
+    );
+
+-- Customer boleh menghapus file bukti LAMANYA sendiri setelah unggah ulang.
+-- File bukti pada tagihan yang sudah Lunas tidak bisa dihapus dari sisi customer.
+create policy "piciquw_hapus_bukti_lama" on storage.objects
+    for delete to anon, authenticated
+    using (
+        bucket_id = 'piciquw-uploads'
+        and (storage.foldername(name))[1] = 'proofs'
+        and (select public.can_delete_proof(name))
     );
 
 -- Admin: boleh semuanya di bucket ini (termasuk unggah QRIS di folder qris/)

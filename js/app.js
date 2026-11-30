@@ -1024,6 +1024,19 @@ function previewProofFile(e) {
     reader.readAsDataURL(file);
 }
 
+// Ambil path objek di dalam bucket dari URL publik Supabase Storage,
+// mis. "https://xxx.supabase.co/storage/v1/object/public/piciquw-uploads/proofs/a.jpg"
+// -> "proofs/a.jpg". Dipakai untuk menghapus file bukti lama.
+function getStoragePathFromPublicUrl(url) {
+    const safe = safeHttpUrl(url);
+    if (!safe) return null;
+    const marker = `/object/public/${STORAGE_BUCKET}/`;
+    const index = safe.indexOf(marker);
+    if (index === -1) return null;
+    const path = safe.slice(index + marker.length).split('?')[0];
+    return path ? decodeURIComponent(path) : null;
+}
+
 async function compressImageToBlob(file, maxWidth = 1000, quality = 0.8) {
     // Semua jalur gagal harus me-reject. Kalau tidak, tombol "Mengunggah Bukti..."
     // menggantung selamanya karena handleUploadPaymentProof menunggu promise ini.
@@ -1101,6 +1114,9 @@ async function handleUploadPaymentProof(e) {
         // Akhiran acak membuat URL bukti bayar tidak bisa ditebak dari kode tagihan + waktu
         const randomSuffix = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
         const filePath = `proofs/${inv.invoice_code}-${Date.now()}-${randomSuffix}.jpg`;
+        // Bukti sebelumnya (kalau ada) dihapus SETELAH bukti baru tersimpan, supaya
+        // evidence tidak hilang kalau unggahan baru ternyata gagal.
+        const previousProofPath = getStoragePathFromPublicUrl(inv.proof_url);
 
         const { error: uploadErr } = await sb.storage
             .from(STORAGE_BUCKET)
@@ -1122,6 +1138,12 @@ async function handleUploadPaymentProof(e) {
         });
 
         if (rpcErr) throw rpcErr;
+
+        // Hapus file bukti lama: best effort, kegagalan tidak boleh menggagalkan proses.
+        if (previousProofPath && previousProofPath !== filePath) {
+            const { error: removeErr } = await sb.storage.from(STORAGE_BUCKET).remove([previousProofPath]);
+            if (removeErr) console.warn('Bukti lama gagal dihapus:', removeErr.message);
+        }
 
         showToast('Bukti pembayaran berhasil dikirim! Menunggu konfirmasi admin.');
         state.formInvoiceKey = null;
