@@ -1,3 +1,5 @@
 node_modules/
+# Hasil backup database: berisi data tagihan customer, jangan pernah di-commit.
+backups/
 .DS_Store
 Thumbs.db
