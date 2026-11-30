@@ -17,6 +17,14 @@ let state = {
     productImageFile: null,
     checkoutProductId: null,
     marketCategory: 'ALL',
+    marketSettings: {
+        popular_title: 'PO paling laris',
+        popular_subtitle: 'Lagi diserbu buyer lain',
+        deals_title: 'Harga tergokil, murce parah',
+        deals_subtitle: 'Dompet aman, hati senang',
+        popular_limit: 8,
+        deals_limit: 8
+    },
     // Sengaja kosong: kalau data payment_settings gagal dimuat, customer tidak boleh
     // melihat nomor rekening karangan. UI menampilkan pesan "hubungi admin" saja.
     paymentSettings: {
@@ -120,16 +128,18 @@ function showDataError(message) {
 async function fetchAllData() {
     if (!sb) return;
     try {
-        const [batchesRes, settingsRes, paymentRes, productsRes] = await Promise.all([
+        const [batchesRes, settingsRes, paymentRes, productsRes, marketRes] = await Promise.all([
             sb.from('batches').select('*'),
             sb.from('country_settings').select('*'),
             sb.from('payment_settings').select('*').eq('id', 'default').maybeSingle(),
-            sb.from('products').select('*').order('created_at', { ascending: false })
+            sb.from('products').select('*').order('created_at', { ascending: false }),
+            sb.from('market_settings').select('*').eq('id', 'default').maybeSingle()
         ]);
 
         // Produk marketplace dibuat non-fatal: kalau tabelnya belum ada / gagal dimuat,
         // batch & tagihan tetap jalan (marketplace cuma tampil kosong).
         if (productsRes.error) console.warn('Gagal memuat produk marketplace:', productsRes.error.message);
+        if (marketRes.error) console.warn('Gagal memuat pengaturan marketplace:', marketRes.error.message);
 
         if (batchesRes.error || settingsRes.error || paymentRes.error) {
             throw batchesRes.error || settingsRes.error || paymentRes.error;
@@ -154,6 +164,7 @@ async function fetchAllData() {
         }
 
         if (productsRes.data) state.products = productsRes.data;
+        if (marketRes.data) state.marketSettings = { ...state.marketSettings, ...marketRes.data };
 
         if (state.user) {
             state.invoices = await fetchAllInvoicesPaged();
@@ -2164,6 +2175,129 @@ function renderMarketCategories() {
     }).join('');
 }
 
+// Kartu ringkas untuk baris rekomendasi (dipakai customer & admin).
+function marketCardHtml(product, compact = false) {
+    const image = safeHttpUrl(product.image_url);
+    const stock = Number(product.stock) || 0;
+    const habis = stock <= 0;
+    const sold = Number(product.sold_count) || 0;
+
+    const media = image
+        ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(product.name)}" loading="lazy" class="w-full ${compact ? 'h-32 sm:h-36' : 'h-40'} object-cover">`
+        : `<div class="w-full ${compact ? 'h-32 sm:h-36' : 'h-40'} flex items-center justify-center text-lilac-300 bg-lilac-50"><i data-lucide="image-off" class="w-8 h-8"></i></div>`;
+
+    const action = state.user
+        ? `<button type="button" onclick="openProductModal('${product.id}')" class="text-[11px] font-extrabold text-slate-500 hover:text-slate-700 shrink-0">Edit</button>`
+        : habis
+            ? `<span class="text-[11px] font-extrabold text-rose-500 shrink-0">Habis</span>`
+            : `<button type="button" onclick="openCheckoutModal('${product.id}')" class="text-[11px] font-extrabold text-orange-600 hover:text-orange-700 shrink-0">Beli</button>`;
+
+    return `
+        <div class="snap-start shrink-0 w-36 sm:w-44 clean-card rounded-2xl overflow-hidden flex flex-col">
+            <div class="relative bg-lilac-50">
+                ${media}
+                ${habis ? '<span class="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-extrabold">Habis</span>' : ''}
+            </div>
+            <div class="p-2.5 flex-1 flex flex-col gap-1">
+                <h3 class="font-bold text-[11px] sm:text-xs text-slate-800 leading-snug line-clamp-2">${escapeHtml(product.name)}</h3>
+                <div class="mt-auto pt-1 flex items-center justify-between gap-1">
+                    <span class="font-display font-black text-xs sm:text-sm text-orange-600">${formatRupiah(product.price)}</span>
+                    ${action}
+                </div>
+                <span class="text-[10px] text-slate-400 font-semibold">${sold} terjual</span>
+            </div>
+        </div>`;
+}
+
+function renderMarketFeatured() {
+    const settings = state.marketSettings || {};
+    const base = getMarketBaseProducts();
+
+    // "PO paling laris" diurutkan dari jumlah terjual, "Harga tergokil" dari harga termurah.
+    const popular = base
+        .filter(p => p.is_popular)
+        .sort((a, b) => (Number(b.sold_count) || 0) - (Number(a.sold_count) || 0))
+        .slice(0, Number(settings.popular_limit) || 8);
+
+    const deals = base
+        .filter(p => p.is_deal)
+        .sort((a, b) => Number(a.price) - Number(b.price))
+        .slice(0, Number(settings.deals_limit) || 8);
+
+    renderMarketRow('popular', settings.popular_title, settings.popular_subtitle, popular);
+    renderMarketRow('deals', settings.deals_title, settings.deals_subtitle, deals);
+}
+
+function renderMarketRow(key, title, subtitle, products) {
+    const section = document.getElementById(`market-${key}-section`);
+    const track = document.getElementById(`market-${key}-track`);
+    const titleEl = document.getElementById(`market-${key}-title`);
+    const subtitleEl = document.getElementById(`market-${key}-subtitle`);
+    if (!section || !track || !titleEl || !subtitleEl) return;
+
+    titleEl.textContent = title || '';
+    subtitleEl.textContent = subtitle || '';
+
+    const hasProducts = products.length > 0;
+    section.classList.toggle('hidden', !hasProducts);
+    track.innerHTML = hasProducts ? products.map(p => marketCardHtml(p, true)).join('') : '';
+}
+
+function openMarketSettingsModal() {
+    if (!state.user) return;
+    const settings = state.marketSettings || {};
+
+    document.getElementById('ms-popular-title').value = settings.popular_title || '';
+    document.getElementById('ms-popular-subtitle').value = settings.popular_subtitle || '';
+    document.getElementById('ms-popular-limit').value = settings.popular_limit || 8;
+    document.getElementById('ms-deals-title').value = settings.deals_title || '';
+    document.getElementById('ms-deals-subtitle').value = settings.deals_subtitle || '';
+    document.getElementById('ms-deals-limit').value = settings.deals_limit || 8;
+
+    openModal('market-settings-modal');
+}
+
+async function handleSaveMarketSettings(e) {
+    e.preventDefault();
+    if (!state.user || !sb) return;
+
+    const saveBtn = document.getElementById('market-settings-save-btn');
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Menyimpan...';
+
+    try {
+        const clampLimit = (value) => Math.min(24, Math.max(1, Math.floor(Number(value) || 8)));
+        const payload = {
+            popular_title: document.getElementById('ms-popular-title').value.trim() || 'PO paling laris',
+            popular_subtitle: document.getElementById('ms-popular-subtitle').value.trim(),
+            popular_limit: clampLimit(document.getElementById('ms-popular-limit').value),
+            deals_title: document.getElementById('ms-deals-title').value.trim() || 'Harga tergokil, murce parah',
+            deals_subtitle: document.getElementById('ms-deals-subtitle').value.trim(),
+            deals_limit: clampLimit(document.getElementById('ms-deals-limit').value)
+        };
+
+        const { data, error } = await sb.from('market_settings').update(payload).eq('id', 'default').select();
+        if (error) throw error;
+
+        // Baris 'default' belum ada (SQL baru saja dijalankan) -> buat sekarang.
+        if (!data || data.length === 0) {
+            const { error: insertError } = await sb.from('market_settings').insert([{ id: 'default', ...payload }]);
+            if (insertError) throw insertError;
+        }
+
+        state.marketSettings = { ...state.marketSettings, ...payload };
+        closeModal('market-settings-modal');
+        renderMarketplace();
+        showToast('Judul baris rekomendasi disimpan!');
+    } catch (err) {
+        console.error('Simpan pengaturan marketplace error:', err);
+        showToast(err?.message || 'Gagal menyimpan pengaturan.', 'error');
+    } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Simpan';
+    }
+}
+
 function renderMarketplace() {
     const grid = document.getElementById('product-grid');
     const emptyState = document.getElementById('product-empty');
@@ -2175,6 +2309,10 @@ function renderMarketplace() {
 
     const products = getVisibleProducts();
     emptyState.classList.toggle('hidden', products.length > 0);
+    renderMarketFeatured();
+
+    const totalLabel = document.getElementById('market-total-label');
+    if (totalLabel) totalLabel.textContent = `${products.length} produk lagi dibuka`;
 
     const emptyTitle = document.getElementById('product-empty-title');
     const emptyDesc = document.getElementById('product-empty-desc');
@@ -2250,6 +2388,9 @@ function openProductModal(id) {
     document.getElementById('product-price-input').value = product ? Number(product.price) : '';
     document.getElementById('product-stock-input').value = product ? Number(product.stock) : '';
     document.getElementById('product-category-input').value = product ? (product.category || '') : '';
+    document.getElementById('product-sold-input').value = product ? (Number(product.sold_count) || 0) : 0;
+    document.getElementById('product-popular-input').checked = product ? Boolean(product.is_popular) : false;
+    document.getElementById('product-deal-input').checked = product ? Boolean(product.is_deal) : false;
     document.getElementById('product-desc-input').value = product ? (product.description || '') : '';
     document.getElementById('product-image-url-input').value = product ? (product.image_url || '') : '';
     document.getElementById('product-active-input').checked = product ? Boolean(product.is_active) : true;
@@ -2313,6 +2454,9 @@ async function handleSaveProduct(e) {
             description: document.getElementById('product-desc-input').value.trim(),
             price: Number(document.getElementById('product-price-input').value) || 0,
             stock: Math.max(0, Math.floor(Number(document.getElementById('product-stock-input').value) || 0)),
+            sold_count: Math.max(0, Math.floor(Number(document.getElementById('product-sold-input').value) || 0)),
+            is_popular: document.getElementById('product-popular-input').checked,
+            is_deal: document.getElementById('product-deal-input').checked,
             image_url: imageUrl || null,
             is_active: document.getElementById('product-active-input').checked
         };
@@ -2470,6 +2614,12 @@ document.addEventListener('click', (e) => {
     const categoryChip = e.target.closest('[data-market-category]');
     if (categoryChip) {
         setMarketCategory(categoryChip.dataset.marketCategory);
+        return;
+    }
+
+    if (e.target.closest('[data-market-see-all]')) {
+        setMarketCategory('ALL');
+        document.getElementById('product-grid').scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
     }
 

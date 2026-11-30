@@ -40,7 +40,7 @@
     <script src="js/config.js?v=4"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=5">
+    <link rel="stylesheet" href="css/tailwind.css?v=6">
     <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -995,16 +995,51 @@
                             Produk nonaktif tetap tersimpan tapi tidak tampil ke customer. Foto produk diunggah ke folder <code>products/</code> di storage.
                         </p>
                     </div>
-                    <button type="button" onclick="openProductModal()" class="px-4 py-2.5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition shrink-0">
-                        <i data-lucide="plus-circle" class="w-4 h-4"></i> Tambah Produk
-                    </button>
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                        <button type="button" onclick="openMarketSettingsModal()" class="px-4 py-2.5 rounded-2xl bg-white border-2 border-orange-200 hover:bg-orange-50 text-orange-700 text-xs font-extrabold flex items-center justify-center gap-1.5 transition">
+                            <i data-lucide="layout-list" class="w-4 h-4"></i> Atur Judul Section
+                        </button>
+                        <button type="button" onclick="openProductModal()" class="px-4 py-2.5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition">
+                            <i data-lucide="plus-circle" class="w-4 h-4"></i> Tambah Produk
+                        </button>
+                    </div>
                 </div>
+            </div>
+
+            <!-- Baris rekomendasi (judul, subjudul & jumlah produk diatur admin) -->
+            <div id="market-featured" class="space-y-7 sm:space-y-9">
+                <section id="market-popular-section" class="hidden">
+                    <div class="flex items-end justify-between gap-3 mb-3">
+                        <div class="min-w-0">
+                            <h2 id="market-popular-title" class="font-display font-black text-lg sm:text-2xl text-slate-800">PO paling laris</h2>
+                            <p id="market-popular-subtitle" class="text-[11px] sm:text-sm text-slate-500 font-medium">Lagi diserbu buyer lain</p>
+                        </div>
+                        <button type="button" data-market-see-all class="text-xs sm:text-sm font-extrabold text-orange-600 hover:text-orange-700 shrink-0 transition">Lihat semua</button>
+                    </div>
+                    <div id="market-popular-track" class="flex gap-3 sm:gap-4 overflow-x-auto pb-2 snap-x"></div>
+                </section>
+
+                <section id="market-deals-section" class="hidden">
+                    <div class="flex items-end justify-between gap-3 mb-3">
+                        <div class="min-w-0">
+                            <h2 id="market-deals-title" class="font-display font-black text-lg sm:text-2xl text-slate-800">Harga tergokil, murce parah</h2>
+                            <p id="market-deals-subtitle" class="text-[11px] sm:text-sm text-slate-500 font-medium">Dompet aman, hati senang</p>
+                        </div>
+                        <button type="button" data-market-see-all class="text-xs sm:text-sm font-extrabold text-orange-600 hover:text-orange-700 shrink-0 transition">Lihat semua</button>
+                    </div>
+                    <div id="market-deals-track" class="flex gap-3 sm:gap-4 overflow-x-auto pb-2 snap-x"></div>
+                </section>
             </div>
 
             <!-- Filter Kategori Produk -->
             <div id="market-categories-wrap" class="hidden space-y-2.5">
                 <p class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Kategori</p>
                 <div id="market-categories" class="flex flex-wrap items-center gap-2"></div>
+            </div>
+
+            <div class="flex items-baseline justify-between gap-3">
+                <h2 class="font-display font-black text-lg sm:text-2xl text-slate-800">Semua Produk</h2>
+                <span id="market-total-label" class="text-[11px] sm:text-xs font-bold text-slate-400">0 produk lagi dibuka</span>
             </div>
 
             <div id="product-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6"></div>
@@ -1342,6 +1377,25 @@
                     </div>
                 </div>
 
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Terjual (tampilan)</label>
+                        <input type="number" id="product-sold-input" min="0" step="1" value="0" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold text-slate-800">
+                    </div>
+                </div>
+
+                <div class="space-y-2 p-3.5 rounded-2xl bg-orange-50/60 border border-orange-200">
+                    <p class="text-[11px] font-extrabold uppercase tracking-wider text-orange-600">Tampilkan di baris rekomendasi</p>
+                    <label class="flex items-center gap-2 text-xs font-bold text-slate-700">
+                        <input type="checkbox" id="product-popular-input" class="w-4 h-4 accent-orange-500">
+                        <span>PO paling laris</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs font-bold text-slate-700">
+                        <input type="checkbox" id="product-deal-input" class="w-4 h-4 accent-orange-500">
+                        <span>Harga tergokil</span>
+                    </label>
+                </div>
+
                 <label class="flex items-center gap-2 text-xs font-bold text-slate-600">
                     <input type="checkbox" id="product-active-input" checked class="w-4 h-4 accent-orange-500">
                     <span>Tampilkan di marketplace</span>
@@ -1350,6 +1404,69 @@
                 <div class="flex items-center gap-3 pt-2">
                     <button type="button" onclick="closeModal('product-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
                     <button type="submit" id="product-save-btn" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white font-extrabold text-sm shadow-md shadow-orange-200 transition">Simpan Produk</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Atur Judul Baris Rekomendasi (Admin) -->
+    <div id="market-settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border-2 border-orange-200 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-5 sm:mb-6">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-100 to-amber-100 flex items-center justify-center text-orange-600">
+                        <i data-lucide="layout-list" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-extrabold text-lg text-slate-800">Atur Baris Rekomendasi</h3>
+                        <p class="text-xs text-slate-400 font-medium">Judul yang tampil di halaman Marketplace</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeModal('market-settings-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleSaveMarketSettings(event)" class="space-y-5">
+                <div class="space-y-3 p-3.5 rounded-2xl bg-orange-50/60 border border-orange-200">
+                    <p class="text-[11px] font-extrabold uppercase tracking-wider text-orange-600">Baris 1</p>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Judul</label>
+                        <input type="text" id="ms-popular-title" maxlength="60" placeholder="PO paling laris" class="w-full px-4 py-3 rounded-2xl bg-white border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-bold text-slate-800">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Subjudul</label>
+                        <input type="text" id="ms-popular-subtitle" maxlength="80" placeholder="Lagi diserbu buyer lain" class="w-full px-4 py-3 rounded-2xl bg-white border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-medium text-slate-800">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Maksimal produk tampil</label>
+                        <input type="number" id="ms-popular-limit" min="1" max="24" step="1" class="w-full px-4 py-3 rounded-2xl bg-white border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold text-slate-800">
+                    </div>
+                </div>
+
+                <div class="space-y-3 p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200">
+                    <p class="text-[11px] font-extrabold uppercase tracking-wider text-amber-600">Baris 2</p>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Judul</label>
+                        <input type="text" id="ms-deals-title" maxlength="60" placeholder="Harga tergokil, murce parah" class="w-full px-4 py-3 rounded-2xl bg-white border-2 border-slate-200 focus:border-amber-500 outline-none text-sm font-bold text-slate-800">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Subjudul</label>
+                        <input type="text" id="ms-deals-subtitle" maxlength="80" placeholder="Dompet aman, hati senang" class="w-full px-4 py-3 rounded-2xl bg-white border-2 border-slate-200 focus:border-amber-500 outline-none text-sm font-medium text-slate-800">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Maksimal produk tampil</label>
+                        <input type="number" id="ms-deals-limit" min="1" max="24" step="1" class="w-full px-4 py-3 rounded-2xl bg-white border-2 border-slate-200 focus:border-amber-500 outline-none text-sm font-extrabold text-slate-800">
+                    </div>
+                </div>
+
+                <p class="text-[11px] text-slate-500 leading-relaxed">
+                    Isi tiap baris diatur per produk: centang "PO paling laris" atau "Harga tergokil" di form produk.
+                </p>
+
+                <div class="flex items-center gap-3 pt-1">
+                    <button type="button" onclick="closeModal('market-settings-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
+                    <button type="submit" id="market-settings-save-btn" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white font-extrabold text-sm shadow-md shadow-orange-200 transition">Simpan</button>
                 </div>
             </form>
         </div>
@@ -1785,6 +1902,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=8" defer></script>
+    <script src="js/app.js?v=9" defer></script>
 </body>
 </html>

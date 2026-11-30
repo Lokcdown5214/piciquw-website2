@@ -173,6 +173,9 @@ create table if not exists public.products (
     stock              integer not null default 0 check (stock >= 0),
     image_url          text,
     is_active          boolean not null default true,
+    sold_count         integer not null default 0 check (sold_count >= 0),
+    is_popular         boolean not null default false,   -- tampil di baris "PO paling laris"
+    is_deal            boolean not null default false,   -- tampil di baris "Harga tergokil"
     created_at         timestamptz not null default now(),
     updated_at_server  timestamptz not null default now()
 );
@@ -182,6 +185,9 @@ alter table public.products add column if not exists price             numeric n
 alter table public.products add column if not exists stock             integer not null default 0;
 alter table public.products add column if not exists image_url         text;
 alter table public.products add column if not exists is_active         boolean not null default true;
+alter table public.products add column if not exists sold_count        integer not null default 0;
+alter table public.products add column if not exists is_popular        boolean not null default false;
+alter table public.products add column if not exists is_deal           boolean not null default false;
 alter table public.products add column if not exists updated_at_server timestamptz not null default now();
 
 -- 1i. Catatan pembuatan pesanan marketplace (untuk membatasi spam pesanan)
@@ -193,6 +199,18 @@ create table if not exists public.order_requests (
 );
 create index if not exists order_requests_key_time_idx
     on public.order_requests (client_key, created_at desc);
+
+-- 1j. Pengaturan baris rekomendasi marketplace (judul bisa diubah admin)
+create table if not exists public.market_settings (
+    id                text primary key,
+    popular_title     text not null default 'PO paling laris',
+    popular_subtitle  text not null default 'Lagi diserbu buyer lain',
+    deals_title       text not null default 'Harga tergokil, murce parah',
+    deals_subtitle    text not null default 'Dompet aman, hati senang',
+    popular_limit     integer not null default 8 check (popular_limit between 1 and 24),
+    deals_limit       integer not null default 8 check (deals_limit between 1 and 24)
+);
+insert into public.market_settings (id) values ('default') on conflict (id) do nothing;
 
 -- Kode tagihan selalu disimpan HURUF BESAR tanpa spasi di ujung
 create or replace function public.normalize_invoice_code()
@@ -295,7 +313,7 @@ begin
     for r in
         select policyname, tablename from pg_policies
          where schemaname = 'public'
-           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'order_requests')
+           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'order_requests', 'market_settings')
     loop
         execute format('drop policy %I on public.%I', r.policyname, r.tablename);
     end loop;
@@ -318,6 +336,7 @@ alter table public.invoice_lookup_misses  enable row level security;   -- hanya 
 alter table public.proof_uploads          enable row level security;   -- tanpa policy: hanya lewat fungsi
 alter table public.products               enable row level security;
 alter table public.order_requests         enable row level security;   -- tanpa policy: hanya lewat fungsi
+alter table public.market_settings        enable row level security;
 
 -- Batch, status negara, info pembayaran: semua orang boleh melihat, hanya admin yang boleh mengubah
 create policy "batches_baca_publik"          on public.batches          for select to anon, authenticated using (true);
@@ -347,6 +366,12 @@ create policy "products_admin_semua" on public.products
     for all to authenticated
     using ((select public.is_admin())) with check ((select public.is_admin()));
 
+create policy "market_settings_baca_publik" on public.market_settings
+    for select to anon, authenticated using (true);
+create policy "market_settings_admin_ubah" on public.market_settings
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
 -- Hak dasar tabel (Supabase terbaru tidak selalu memberi hak otomatis)
 grant usage on schema public to anon, authenticated;
 
@@ -364,6 +389,9 @@ revoke all on public.order_requests from anon, authenticated;
 
 grant select on public.products to anon, authenticated;
 grant insert, update, delete on public.products to authenticated;
+
+grant select on public.market_settings to anon, authenticated;
+grant insert, update, delete on public.market_settings to authenticated;
 
 grant execute on function public.is_admin() to anon, authenticated;
 
@@ -550,7 +578,8 @@ begin
         end if;
 
         update public.products p
-           set stock = p.stock - v_qty
+           set stock = p.stock - v_qty,
+               sold_count = p.sold_count + v_qty      -- "terjual" naik otomatis di baris rekomendasi
          where p.id = v_product.id;
 
         v_total := v_total + (v_product.price * v_qty);
@@ -826,7 +855,7 @@ declare
     t text;
 begin
     if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products'] loop
+        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products', 'market_settings'] loop
             if not exists (
                 select 1 from pg_publication_tables
                  where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
