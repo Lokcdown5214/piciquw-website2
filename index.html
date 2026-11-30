@@ -40,7 +40,7 @@
     <script src="js/config.js?v=4"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=3">
+    <link rel="stylesheet" href="css/tailwind.css?v=4">
     <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -173,6 +173,10 @@
                     <i data-lucide="package-search" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
                     <span>Batch Tracker</span>
                 </button>
+                <button onclick="switchPage('market')" data-nav="market" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-orange-50">
+                    <i data-lucide="store" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
+                    <span>Marketplace</span>
+                </button>
                 <button onclick="switchPage('billing')" data-nav="billing" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-tosca-50">
                     <i data-lucide="receipt" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
                     <span>Cek Tagihan</span>
@@ -236,8 +240,8 @@
                 </div>
             </div>
 
-            <!-- Two Main Portal Choice Cards -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-8">
+            <!-- Tiga Portal Utama -->
+            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-8">
                 <!-- Card A: Batch Tracker -->
                 <div onclick="switchPage('tracker')" class="cursor-pointer group clean-card rounded-3xl p-6 sm:p-9 transition-all duration-300 hover:-translate-y-1.5 hover:border-lilac-400 flex flex-col justify-between gap-5 sm:gap-6">
                     <div class="space-y-3.5 sm:space-y-4">
@@ -314,6 +318,42 @@
                     <div class="pt-1">
                         <span class="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-tosca-500 to-emerald-500 group-hover:from-tosca-600 group-hover:to-emerald-600 text-white font-extrabold text-sm shadow-md shadow-tosca-200 flex items-center justify-center gap-2 transition">
                             <span>Cek Tagihan &amp; Bayar</span>
+                            <i data-lucide="arrow-right" class="w-4 h-4 group-hover:translate-x-1 transition"></i>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Card C: Marketplace -->
+                <div onclick="switchPage('market')" class="cursor-pointer group clean-card rounded-3xl p-6 sm:p-9 transition-all duration-300 hover:-translate-y-1.5 hover:border-orange-400 flex flex-col justify-between gap-5 sm:gap-6">
+                    <div class="space-y-3.5 sm:space-y-4">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl sm:rounded-3xl bg-gradient-to-br from-orange-100 to-amber-200 text-orange-600 flex items-center justify-center text-2xl sm:text-3xl shadow-inner group-hover:scale-105 transition">
+                                🛍️
+                            </div>
+                            <span class="px-3 sm:px-3.5 py-1 sm:py-1.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 text-[11px] sm:text-xs font-extrabold">
+                                Ready Stock
+                            </span>
+                        </div>
+
+                        <div>
+                            <h2 class="font-display text-xl sm:text-3xl font-black text-slate-800 group-hover:text-orange-600 transition">
+                                PICIQUW Marketplace
+                            </h2>
+                            <p class="text-slate-600 text-sm sm:text-base mt-1.5 sm:mt-2 leading-relaxed">
+                                Barang <strong>ready stock</strong> pilihan admin. Lihat foto &amp; harga, pesan langsung dari website, lalu bayar lewat <strong>QRIS / transfer</strong> seperti tagihan biasa.
+                            </p>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-0.5 text-[11px] sm:text-xs font-bold text-slate-600">
+                            <span class="px-2.5 sm:px-3 py-1 rounded-xl bg-orange-50/70 border border-orange-100 text-orange-700">1. Pilih Produk</span>
+                            <span class="px-2.5 sm:px-3 py-1 rounded-xl bg-orange-50/70 border border-orange-100 text-orange-700">2. Bayar</span>
+                            <span class="px-2.5 sm:px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-700">3. Dikirim Admin</span>
+                        </div>
+                    </div>
+
+                    <div class="pt-1">
+                        <span class="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 group-hover:from-orange-600 group-hover:to-rose-600 text-white font-extrabold text-sm shadow-md shadow-orange-200 flex items-center justify-center gap-2 transition">
+                            <span>Buka Marketplace</span>
                             <i data-lucide="arrow-right" class="w-4 h-4 group-hover:translate-x-1 transition"></i>
                         </span>
                     </div>
@@ -930,7 +970,47 @@
             </div>
         </section>
 
-        <!-- ==================== PAGE 4: QNA & CONTACT PERSON (HALAMAN KHUSUS) ==================== -->
+        <!-- ==================== PAGE 4: MARKETPLACE (READY STOCK) ==================== -->
+        <section id="page-market" class="hidden max-w-6xl mx-auto space-y-6 sm:space-y-8">
+            <div class="text-center">
+                <div class="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-1.5 sm:py-2 rounded-full bg-white border-2 border-orange-200 text-[11px] sm:text-xs font-extrabold text-orange-700 mb-3.5 sm:mb-4 shadow-sm tracking-wide max-w-full">
+                    <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-orange-400 animate-ping shrink-0"></span>
+                    <span class="truncate">READY STOCK &amp; LANGSUNG CHECKOUT ✨</span>
+                </div>
+
+                <h1 class="font-display text-3xl sm:text-5xl font-black tracking-wide bg-gradient-to-r from-orange-500 via-rose-500 to-lilac-600 bg-clip-text text-transparent pb-1 sm:pb-2">
+                    PICIQUW Marketplace
+                </h1>
+                <p class="text-slate-600 text-sm sm:text-base max-w-xl mx-auto mt-1 font-medium leading-relaxed px-1">
+                    Barang ready stock dari admin. Pesan di sini, tagihan otomatis dibuat, lalu bayar lewat QRIS / transfer seperti biasa 🛍️
+                </p>
+            </div>
+
+            <!-- Panel Admin: kelola produk -->
+            <div id="market-admin-panel" class="hidden clean-card rounded-3xl p-4 sm:p-5 border-2 border-dashed border-orange-300 bg-orange-50/40">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <span class="text-xs font-extrabold uppercase tracking-wider text-orange-600">Kelola Produk (Admin)</span>
+                        <p class="text-xs text-slate-600 font-medium mt-0.5 leading-relaxed">
+                            Produk nonaktif tetap tersimpan tapi tidak tampil ke customer. Foto produk diunggah ke folder <code>products/</code> di storage.
+                        </p>
+                    </div>
+                    <button type="button" onclick="openProductModal()" class="px-4 py-2.5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-sm transition shrink-0">
+                        <i data-lucide="plus-circle" class="w-4 h-4"></i> Tambah Produk
+                    </button>
+                </div>
+            </div>
+
+            <div id="product-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6"></div>
+
+            <div id="product-empty" class="hidden clean-card rounded-3xl p-8 sm:p-10 text-center space-y-2">
+                <div class="text-4xl">🛍️</div>
+                <p class="font-display font-black text-slate-700">Belum ada produk ready stock</p>
+                <p class="text-xs sm:text-sm text-slate-500">Pantau terus halaman ini, atau cek update di LINE/X admin ya ✨</p>
+            </div>
+        </section>
+
+        <!-- ==================== PAGE 5: QNA & CONTACT PERSON (HALAMAN KHUSUS) ==================== -->
         <section id="page-help" class="hidden max-w-5xl mx-auto space-y-6 sm:space-y-8">
             <div class="text-center max-w-2xl mx-auto">
                 <div class="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full bg-white border-2 border-lilac-200 text-[11px] sm:text-xs font-extrabold text-lilac-700 mb-3.5 sm:mb-4 shadow-sm tracking-wide max-w-full">
@@ -1186,6 +1266,137 @@
                 <div class="flex items-center gap-3 pt-2">
                     <button type="button" onclick="closeModal('batch-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
                     <button type="submit" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white font-extrabold text-sm shadow-md shadow-lilac-200 transition">Simpan Batch</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Add / Edit Produk Marketplace (Admin) -->
+    <div id="product-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border-2 border-lilac-100 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-5 sm:mb-6">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-100 to-amber-100 flex items-center justify-center text-orange-600">
+                        <i data-lucide="package-plus" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 id="product-modal-title" class="font-display font-extrabold text-lg text-slate-800">Tambah Produk</h3>
+                        <p class="text-xs text-slate-400 font-medium">Tampil di halaman Marketplace</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeModal('product-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleSaveProduct(event)" class="space-y-4">
+                <input type="hidden" id="product-id-input">
+                <input type="hidden" id="product-image-url-input">
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Nama Produk</label>
+                    <input type="text" id="product-name-input" required maxlength="120" placeholder="Contoh: Album Photocard Set — Ready" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-bold text-slate-800">
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Harga (Rp)</label>
+                        <input type="number" id="product-price-input" min="0" step="500" required placeholder="75000" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold text-slate-800">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Stok</label>
+                        <input type="number" id="product-stock-input" min="0" step="1" required placeholder="5" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold text-slate-800">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Deskripsi (opsional)</label>
+                    <textarea id="product-desc-input" rows="3" maxlength="500" placeholder="Kondisi, ukuran, kelengkapan, dll." class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-medium text-slate-800 resize-none"></textarea>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Foto Produk</label>
+                    <input type="file" id="product-image-input" accept="image/*" onchange="handleProductImageChange(event)" class="w-full text-xs text-slate-600 file:mr-3 file:px-3.5 file:py-2 file:rounded-xl file:border-0 file:bg-orange-100 file:text-orange-700 file:text-xs file:font-extrabold file:cursor-pointer">
+                    <p class="text-[11px] text-slate-400 mt-1">JPG/PNG. Foto dikompres otomatis sebelum diunggah.</p>
+                    <div id="product-image-preview-wrap" class="hidden mt-2">
+                        <img id="product-image-preview" src="" alt="Pratinjau foto produk" class="w-full h-40 object-cover rounded-2xl border-2 border-white shadow-sm">
+                    </div>
+                </div>
+
+                <label class="flex items-center gap-2 text-xs font-bold text-slate-600">
+                    <input type="checkbox" id="product-active-input" checked class="w-4 h-4 accent-orange-500">
+                    <span>Tampilkan di marketplace</span>
+                </label>
+
+                <div class="flex items-center gap-3 pt-2">
+                    <button type="button" onclick="closeModal('product-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
+                    <button type="submit" id="product-save-btn" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white font-extrabold text-sm shadow-md shadow-orange-200 transition">Simpan Produk</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Checkout Marketplace (Customer) -->
+    <div id="market-checkout-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border-2 border-orange-200 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-5 sm:mb-6">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-100 to-amber-100 flex items-center justify-center text-orange-600">
+                        <i data-lucide="shopping-bag" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-extrabold text-lg text-slate-800">Buat Pesanan</h3>
+                        <p class="text-xs text-slate-400 font-medium">Tagihan otomatis dibuat setelah pesanan dikirim</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeModal('market-checkout-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleMarketOrder(event)" class="space-y-4">
+                <div class="flex gap-3 p-3 rounded-2xl bg-orange-50 border border-orange-200">
+                    <img id="checkout-image" src="" alt="" class="w-16 h-16 rounded-xl object-cover bg-white shrink-0 hidden">
+                    <div class="min-w-0">
+                        <p id="checkout-name" class="font-bold text-sm text-slate-800 truncate">-</p>
+                        <p id="checkout-price" class="text-xs font-extrabold text-orange-600">Rp 0</p>
+                        <p id="checkout-stock" class="text-[11px] text-slate-500">Stok tersedia: -</p>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Jumlah</label>
+                    <input type="number" id="checkout-qty" min="1" value="1" required oninput="updateCheckoutTotal()" onchange="updateCheckoutTotal()" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold text-slate-800">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Nama Pemesan</label>
+                        <input type="text" id="checkout-name-input" required maxlength="80" placeholder="Contoh: Nisa" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-bold text-slate-800">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">LINE / WhatsApp</label>
+                        <input type="text" id="checkout-contact-input" required maxlength="80" placeholder="@nisa_kr atau 08xx" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-bold text-slate-800">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Catatan (opsional)</label>
+                    <textarea id="checkout-note-input" rows="2" maxlength="200" placeholder="Warna pilihan, alamat, dll." class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-medium text-slate-800 resize-none"></textarea>
+                </div>
+
+                <div class="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border-2 border-slate-200">
+                    <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Tagihan</span>
+                    <span id="checkout-total" class="font-display font-black text-lg sm:text-xl text-slate-800">Rp 0</span>
+                </div>
+
+                <p class="text-[11px] text-slate-500 leading-relaxed">
+                    Setelah pesanan dibuat, kamu langsung diarahkan ke halaman tagihan untuk membayar via QRIS/transfer dan mengunggah bukti bayar. Bebas denda 3 hari ✨
+                </p>
+
+                <div class="flex items-center gap-3 pt-2">
+                    <button type="button" onclick="closeModal('market-checkout-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
+                    <button type="submit" id="checkout-submit-btn" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white font-extrabold text-sm shadow-md shadow-orange-200 transition">Buat Pesanan</button>
                 </div>
             </form>
         </div>
@@ -1555,6 +1766,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=6" defer></script>
+    <script src="js/app.js?v=7" defer></script>
 </body>
 </html>

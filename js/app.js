@@ -8,11 +8,14 @@ let state = {
     comingSoonMap: { KR: false, CH: false, JP: true, THAI: true },
     batches: [],
     invoices: [],
+    products: [],
     adminInvoiceFilter: 'ALL',
     activeCustomerInvoice: null,
     formInvoiceKey: null,
     serverOffsetMs: 0,
     selectedProofFile: null,
+    productImageFile: null,
+    checkoutProductId: null,
     // Sengaja kosong: kalau data payment_settings gagal dimuat, customer tidak boleh
     // melihat nomor rekening karangan. UI menampilkan pesan "hubungi admin" saja.
     paymentSettings: {
@@ -67,7 +70,7 @@ async function initApp() {
         switchPage('billing');
         document.getElementById('customer-invoice-code').value = kodeParam.toUpperCase();
         await lookupInvoiceByCode(kodeParam.toUpperCase());
-    } else if (pageParam === 'tracker' || pageParam === 'billing' || pageParam === 'help') {
+    } else if (pageParam === 'tracker' || pageParam === 'billing' || pageParam === 'help' || pageParam === 'market') {
         switchPage(pageParam);
     } else if (pageParam === 'qna') {
         switchPage('help');
@@ -116,11 +119,16 @@ function showDataError(message) {
 async function fetchAllData() {
     if (!sb) return;
     try {
-        const [batchesRes, settingsRes, paymentRes] = await Promise.all([
+        const [batchesRes, settingsRes, paymentRes, productsRes] = await Promise.all([
             sb.from('batches').select('*'),
             sb.from('country_settings').select('*'),
-            sb.from('payment_settings').select('*').eq('id', 'default').maybeSingle()
+            sb.from('payment_settings').select('*').eq('id', 'default').maybeSingle(),
+            sb.from('products').select('*').order('created_at', { ascending: false })
         ]);
+
+        // Produk marketplace dibuat non-fatal: kalau tabelnya belum ada / gagal dimuat,
+        // batch & tagihan tetap jalan (marketplace cuma tampil kosong).
+        if (productsRes.error) console.warn('Gagal memuat produk marketplace:', productsRes.error.message);
 
         if (batchesRes.error || settingsRes.error || paymentRes.error) {
             throw batchesRes.error || settingsRes.error || paymentRes.error;
@@ -143,6 +151,8 @@ async function fetchAllData() {
                 payment_note: paymentRes.data.payment_note || ''
             };
         }
+
+        if (productsRes.data) state.products = productsRes.data;
 
         if (state.user) {
             state.invoices = await fetchAllInvoicesPaged();
@@ -477,6 +487,7 @@ function switchPage(page, scrollTop = true) {
     document.getElementById('page-home').classList.toggle('hidden', page !== 'home');
     document.getElementById('page-tracker').classList.toggle('hidden', page !== 'tracker');
     document.getElementById('page-billing').classList.toggle('hidden', page !== 'billing');
+    document.getElementById('page-market').classList.toggle('hidden', page !== 'market');
     document.getElementById('page-help').classList.toggle('hidden', page !== 'help');
 
     setActiveNavPill(page);
@@ -493,6 +504,7 @@ function renderAll() {
     renderCountryTabs();
     renderBatches();
     renderAdminInvoices();
+    renderMarketplace();
     lucide.createIcons();
 }
 
@@ -1980,7 +1992,7 @@ document.getElementById('confirm-delete-btn').addEventListener('click', async ()
     deleteTarget = { type: null, id: null };
     closeModal('delete-modal');
 
-    const table = type === 'invoice' ? 'invoices' : 'batches';
+    const table = type === 'invoice' ? 'invoices' : type === 'product' ? 'products' : 'batches';
     const { error } = await sb.from(table).delete().eq('id', id);
     if (error) {
         showToast('Gagal menghapus data.', 'error');
@@ -2100,6 +2112,262 @@ function formatTimestampOrRaw(value, fallback = 'Baru saja') {
 function escapeHtml(str) {
     if (!str) return '';
     return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
+
+// ==================== MARKETPLACE (READY STOCK) ====================
+// Customer memesan produk -> RPC create_marketplace_order membuat tagihan PCQ-MKT-...,
+// lalu pembayaran memakai alur Cek Tagihan yang sudah ada (QRIS/transfer + bukti bayar).
+function getVisibleProducts() {
+    return state.user ? state.products : state.products.filter(p => p.is_active);
+}
+
+function renderMarketplace() {
+    const grid = document.getElementById('product-grid');
+    const emptyState = document.getElementById('product-empty');
+    const adminPanel = document.getElementById('market-admin-panel');
+    if (!grid || !emptyState || !adminPanel) return;
+
+    adminPanel.classList.toggle('hidden', !state.user);
+
+    const products = getVisibleProducts();
+    emptyState.classList.toggle('hidden', products.length > 0);
+
+    grid.innerHTML = products.map(product => {
+        const image = safeHttpUrl(product.image_url);
+        const stock = Number(product.stock) || 0;
+        const habis = stock <= 0;
+        const nonaktif = !product.is_active;
+
+        const media = image
+            ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(product.name)}" loading="lazy" class="w-full h-44 sm:h-52 object-cover">`
+            : `<div class="w-full h-44 sm:h-52 flex flex-col items-center justify-center gap-2 text-lilac-300 bg-lilac-50"><i data-lucide="image-off" class="w-9 h-9"></i><span class="text-[11px] font-bold">Tanpa foto</span></div>`;
+
+        const badges = [
+            habis
+                ? '<span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-extrabold">Stok Habis</span>'
+                : `<span class="px-2.5 py-1 rounded-full bg-tosca-100 text-tosca-700 border border-tosca-200 text-[11px] font-extrabold">Stok ${stock}</span>`,
+            nonaktif ? '<span class="px-2.5 py-1 rounded-full bg-slate-200 text-slate-600 border border-slate-300 text-[11px] font-extrabold">Nonaktif</span>' : ''
+        ].join('');
+
+        const action = state.user
+            ? `<div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" onclick="openProductModal('${product.id}')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-extrabold transition">Edit</button>
+                    <button type="button" onclick="toggleProductActive('${product.id}')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-extrabold transition">${nonaktif ? 'Aktifkan' : 'Sembunyikan'}</button>
+                    <button type="button" data-delete-type="product" data-delete-id="${escapeHtml(product.id)}" data-delete-label="${escapeHtml(product.name)}" class="px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 text-[11px] font-extrabold transition">Hapus</button>
+                </div>`
+            : `<button type="button" onclick="openCheckoutModal('${product.id}')" ${habis ? 'disabled' : ''} class="w-full sm:w-auto px-4 py-2.5 rounded-2xl ${habis ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white shadow-sm'} text-xs font-extrabold flex items-center justify-center gap-1.5 transition">
+                    <i data-lucide="shopping-bag" class="w-3.5 h-3.5"></i>
+                    <span>${habis ? 'Stok Habis' : 'Beli Sekarang'}</span>
+                </button>`;
+
+        return `
+            <article class="clean-card rounded-3xl overflow-hidden flex flex-col ${nonaktif ? 'opacity-70 border-dashed' : ''}">
+                <div class="relative bg-lilac-50">
+                    ${media}
+                    <div class="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">${badges}</div>
+                </div>
+                <div class="p-4 sm:p-5 flex-1 flex flex-col gap-2">
+                    <h3 class="font-display font-black text-base sm:text-lg text-slate-800 leading-snug">${escapeHtml(product.name)}</h3>
+                    ${product.description ? `<p class="text-xs sm:text-sm text-slate-500 leading-relaxed whitespace-pre-line">${escapeHtml(product.description)}</p>` : ''}
+                    <div class="mt-auto pt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                        <span class="font-display font-black text-lg text-orange-600">${formatRupiah(product.price)}</span>
+                        ${action}
+                    </div>
+                </div>
+            </article>`;
+    }).join('');
+
+    lucide.createIcons();
+}
+
+function openProductModal(id) {
+    if (!state.user) return;
+    const product = id ? state.products.find(p => p.id === id) : null;
+
+    state.productImageFile = null;
+    document.getElementById('product-modal-title').textContent = product ? 'Edit Produk' : 'Tambah Produk';
+    document.getElementById('product-id-input').value = product ? product.id : '';
+    document.getElementById('product-name-input').value = product ? product.name : '';
+    document.getElementById('product-price-input').value = product ? Number(product.price) : '';
+    document.getElementById('product-stock-input').value = product ? Number(product.stock) : '';
+    document.getElementById('product-desc-input').value = product ? (product.description || '') : '';
+    document.getElementById('product-image-url-input').value = product ? (product.image_url || '') : '';
+    document.getElementById('product-active-input').checked = product ? Boolean(product.is_active) : true;
+    document.getElementById('product-image-input').value = '';
+
+    const previewWrap = document.getElementById('product-image-preview-wrap');
+    const preview = document.getElementById('product-image-preview');
+    const existingImage = product ? safeHttpUrl(product.image_url) : '';
+    if (existingImage) {
+        preview.src = existingImage;
+        previewWrap.classList.remove('hidden');
+    } else {
+        preview.src = '';
+        previewWrap.classList.add('hidden');
+    }
+
+    openModal('product-modal');
+}
+
+function handleProductImageChange(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    state.productImageFile = file;
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+        document.getElementById('product-image-preview').src = ev.target.result;
+        document.getElementById('product-image-preview-wrap').classList.remove('hidden');
+    };
+    reader.onerror = () => showToast('Gagal membaca file gambar. Coba pilih file lain.', 'error');
+    reader.readAsDataURL(file);
+}
+
+async function handleSaveProduct(e) {
+    e.preventDefault();
+    if (!state.user || !sb) return;
+
+    const id = document.getElementById('product-id-input').value;
+    const saveBtn = document.getElementById('product-save-btn');
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Menyimpan...';
+
+    try {
+        let imageUrl = document.getElementById('product-image-url-input').value.trim();
+
+        // Foto baru -> kompres lalu unggah ke folder products/ di bucket yang sama.
+        if (state.productImageFile) {
+            const blob = await compressImageToBlob(state.productImageFile, 1200, 0.82);
+            const suffix = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
+            const path = `products/${Date.now()}-${suffix}.jpg`;
+            const { error: uploadError } = await sb.storage
+                .from(STORAGE_BUCKET)
+                .upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+            if (uploadError) throw uploadError;
+            imageUrl = sb.storage.from(STORAGE_BUCKET).getPublicUrl(path).data.publicUrl;
+        }
+
+        const payload = {
+            name: document.getElementById('product-name-input').value.trim(),
+            description: document.getElementById('product-desc-input').value.trim(),
+            price: Number(document.getElementById('product-price-input').value) || 0,
+            stock: Math.max(0, Math.floor(Number(document.getElementById('product-stock-input').value) || 0)),
+            image_url: imageUrl || null,
+            is_active: document.getElementById('product-active-input').checked
+        };
+
+        const { error } = id
+            ? await sb.from('products').update(payload).eq('id', id)
+            : await sb.from('products').insert([payload]);
+
+        if (error) throw error;
+
+        state.productImageFile = null;
+        closeModal('product-modal');
+        await fetchAllData();
+        showToast(id ? 'Produk diperbarui!' : 'Produk baru ditambahkan!');
+    } catch (err) {
+        console.error('Simpan produk error:', err);
+        showToast(err?.message || 'Gagal menyimpan produk.', 'error');
+    } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Simpan Produk';
+    }
+}
+
+async function toggleProductActive(id) {
+    if (!state.user || !sb) return;
+    const product = state.products.find(p => p.id === id);
+    if (!product) return;
+
+    const { error } = await sb.from('products').update({ is_active: !product.is_active }).eq('id', id);
+    if (error) {
+        showToast('Gagal mengubah status produk.', 'error');
+        return;
+    }
+    await fetchAllData();
+    showToast(product.is_active ? 'Produk disembunyikan dari marketplace.' : 'Produk ditampilkan kembali.');
+}
+
+function openCheckoutModal(productId) {
+    const product = state.products.find(p => p.id === productId);
+    if (!product) return;
+
+    state.checkoutProductId = productId;
+
+    const image = safeHttpUrl(product.image_url);
+    const imageEl = document.getElementById('checkout-image');
+    if (image) {
+        imageEl.src = image;
+        imageEl.classList.remove('hidden');
+    } else {
+        imageEl.src = '';
+        imageEl.classList.add('hidden');
+    }
+
+    document.getElementById('checkout-name').textContent = product.name;
+    document.getElementById('checkout-price').textContent = formatRupiah(product.price);
+    document.getElementById('checkout-stock').textContent = `Stok tersedia: ${Number(product.stock) || 0}`;
+
+    const qtyInput = document.getElementById('checkout-qty');
+    qtyInput.max = String(Math.max(1, Number(product.stock) || 1));
+    qtyInput.value = '1';
+    updateCheckoutTotal();
+    openModal('market-checkout-modal');
+}
+
+function updateCheckoutTotal() {
+    const product = state.products.find(p => p.id === state.checkoutProductId);
+    if (!product) return;
+
+    const maxQty = Math.max(1, Number(product.stock) || 1);
+    const rawQty = Number(document.getElementById('checkout-qty').value) || 1;
+    const qty = Math.min(Math.max(1, Math.floor(rawQty)), maxQty);
+
+    const totalEl = document.getElementById('checkout-total');
+    if (totalEl) totalEl.textContent = formatRupiah(Number(product.price) * qty);
+}
+
+async function handleMarketOrder(e) {
+    e.preventDefault();
+    const product = state.products.find(p => p.id === state.checkoutProductId);
+    if (!product || !sb) return;
+
+    const submitBtn = document.getElementById('checkout-submit-btn');
+    const qtyInput = document.getElementById('checkout-qty');
+    const maxQty = Math.max(1, Number(product.stock) || 1);
+    const qty = Math.min(Math.max(1, Math.floor(Number(qtyInput.value) || 1)), maxQty);
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Memproses...';
+
+    try {
+        const { data, error } = await sb.rpc('create_marketplace_order', {
+            p_items: [{ product_id: product.id, qty }],
+            p_customer_name: document.getElementById('checkout-name-input').value.trim(),
+            p_contact: document.getElementById('checkout-contact-input').value.trim(),
+            p_note: document.getElementById('checkout-note-input').value.trim()
+        });
+        if (error) throw error;
+
+        const invoiceCode = Array.isArray(data) ? data[0] : data;
+        closeModal('market-checkout-modal');
+        document.getElementById('market-checkout-modal').querySelector('form').reset();
+
+        await fetchAllData();
+        showToast(`Pesanan dibuat! Kode tagihanmu: ${invoiceCode}`);
+
+        // Langsung bawa customer ke tagihannya supaya bisa bayar tanpa menyalin kode.
+        switchPage('billing');
+        document.getElementById('customer-invoice-code').value = invoiceCode;
+        await lookupInvoiceByCode(invoiceCode);
+    } catch (err) {
+        console.error('Buat pesanan error:', err);
+        showToast(err?.message || 'Gagal membuat pesanan.', 'error');
+    } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Buat Pesanan';
+    }
 }
 
 // ====== KEAMANAN & WAKTU SERVER ======

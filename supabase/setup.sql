@@ -23,6 +23,9 @@
 --   6. Saat customer unggah ulang bukti bayar, file bukti LAMA dihapus (oleh
 --      website, setelah bukti baru tersimpan). Policy delete hanya mengizinkan
 --      file yang diunggah dari jaringan yang sama dan bukan bukti tagihan Lunas.
+--   7. Marketplace: tabel products (ready stock, foto, stok) dikelola admin, dan
+--      create_marketplace_order() membuat tagihan PCQ-MKT-... untuk customer,
+--      menghitung harga/stok di server. Tagihan itu lanjut ke alur bayar biasa.
 --  Jalankan ulang file ini kalau perubahan di atas mau dipakai di Supabase.
 --
 --  CARA PAKAI
@@ -160,6 +163,35 @@ create index if not exists proof_uploads_invoice_time_idx
 create index if not exists proof_uploads_object_idx
     on public.proof_uploads (object_name);
 
+-- 1h. Produk marketplace (ready stock) — dikelola admin, dilihat semua pengunjung
+create table if not exists public.products (
+    id                 uuid primary key default gen_random_uuid(),
+    name               text not null,
+    description        text not null default '',
+    price              numeric not null default 0 check (price >= 0),
+    stock              integer not null default 0 check (stock >= 0),
+    image_url          text,
+    is_active          boolean not null default true,
+    created_at         timestamptz not null default now(),
+    updated_at_server  timestamptz not null default now()
+);
+alter table public.products add column if not exists description       text not null default '';
+alter table public.products add column if not exists price             numeric not null default 0;
+alter table public.products add column if not exists stock             integer not null default 0;
+alter table public.products add column if not exists image_url         text;
+alter table public.products add column if not exists is_active         boolean not null default true;
+alter table public.products add column if not exists updated_at_server timestamptz not null default now();
+
+-- 1i. Catatan pembuatan pesanan marketplace (untuk membatasi spam pesanan)
+create table if not exists public.order_requests (
+    id           bigint generated always as identity primary key,
+    client_key   text not null default 'unknown',
+    invoice_code text,
+    created_at   timestamptz not null default now()
+);
+create index if not exists order_requests_key_time_idx
+    on public.order_requests (client_key, created_at desc);
+
 -- Kode tagihan selalu disimpan HURUF BESAR tanpa spasi di ujung
 create or replace function public.normalize_invoice_code()
 returns trigger
@@ -177,9 +209,9 @@ create trigger trg_normalize_invoice_code
     before insert or update of invoice_code on public.invoices
     for each row execute function public.normalize_invoice_code();
 
--- updated_at_server selalu diisi jam database setiap kali batch dibuat/diubah,
+-- updated_at_server selalu diisi jam database setiap kali baris dibuat/diubah,
 -- jadi website tidak perlu (dan tidak boleh) mengirim jam dari perangkat admin.
-create or replace function public.set_batch_updated_at_server()
+create or replace function public.set_updated_at_server()
 returns trigger
 language plpgsql
 set search_path = ''
@@ -193,7 +225,14 @@ $$;
 drop trigger if exists trg_batch_updated_at_server on public.batches;
 create trigger trg_batch_updated_at_server
     before insert or update on public.batches
-    for each row execute function public.set_batch_updated_at_server();
+    for each row execute function public.set_updated_at_server();
+
+drop trigger if exists trg_products_updated_at_server on public.products;
+create trigger trg_products_updated_at_server
+    before insert or update on public.products
+    for each row execute function public.set_updated_at_server();
+
+drop function if exists public.set_batch_updated_at_server();
 
 -- 1f. Isi kolom waktu server untuk data lama (best effort dari teks lama
 --     berformat "29 Nov 2026, 14:35"). Baris yang gagal di-parse dibiarkan kosong.
@@ -254,7 +293,7 @@ begin
     for r in
         select policyname, tablename from pg_policies
          where schemaname = 'public'
-           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads')
+           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'order_requests')
     loop
         execute format('drop policy %I on public.%I', r.policyname, r.tablename);
     end loop;
@@ -275,6 +314,8 @@ alter table public.payment_settings       enable row level security;
 alter table public.invoices               enable row level security;
 alter table public.invoice_lookup_misses  enable row level security;   -- hanya admin yang bisa membaca (lihat policy di bawah)
 alter table public.proof_uploads          enable row level security;   -- tanpa policy: hanya lewat fungsi
+alter table public.products               enable row level security;
+alter table public.order_requests         enable row level security;   -- tanpa policy: hanya lewat fungsi
 
 -- Batch, status negara, info pembayaran: semua orang boleh melihat, hanya admin yang boleh mengubah
 create policy "batches_baca_publik"          on public.batches          for select to anon, authenticated using (true);
@@ -296,6 +337,14 @@ create policy "invoices_admin_semua" on public.invoices
 create policy "invoice_lookup_misses_admin_baca" on public.invoice_lookup_misses
     for select to authenticated using ((select public.is_admin()));
 
+-- Produk marketplace: semua orang boleh melihat yang aktif, admin mengelola semuanya.
+create policy "products_baca_publik" on public.products
+    for select to anon, authenticated
+    using (is_active or (select public.is_admin()));
+create policy "products_admin_semua" on public.products
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
 -- Hak dasar tabel (Supabase terbaru tidak selalu memberi hak otomatis)
 grant usage on schema public to anon, authenticated;
 
@@ -309,6 +358,10 @@ revoke all on public.invoice_lookup_misses from anon, authenticated;
 grant select on public.invoice_lookup_misses to authenticated;   -- tetap dibatasi policy admin di atas
 
 revoke all on public.proof_uploads from anon, authenticated;
+revoke all on public.order_requests from anon, authenticated;
+
+grant select on public.products to anon, authenticated;
+grant insert, update, delete on public.products to authenticated;
 
 grant execute on function public.is_admin() to anon, authenticated;
 
@@ -409,6 +462,122 @@ begin
            and u.client_key = v_key
            and u.created_at > now() - interval '3 days'
     );
+end;
+$$;
+
+-- 4i. Customer memesan produk marketplace -> dibuat tagihan baru (status Belum Bayar).
+--     Harga & stok dihitung di server dari tabel products, bukan dari data yang dikirim
+--     browser. Stok dikurangi di dalam transaksi yang sama (baris produk dikunci).
+drop function if exists public.create_marketplace_order(jsonb, text, text, text);
+
+create or replace function public.create_marketplace_order(
+    p_items         jsonb,          -- [{"product_id": "<uuid>", "qty": 2}]
+    p_customer_name text,
+    p_contact       text,
+    p_note          text
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_key        text := public.request_client_key();
+    v_recent     integer;
+    v_item       jsonb;
+    v_item_count integer := 0;
+    v_product    public.products;
+    v_qty        integer;
+    v_total      numeric := 0;
+    v_desc       text := '';
+    v_name       text := left(btrim(coalesce(p_customer_name, '')), 80);
+    v_contact    text := left(btrim(coalesce(p_contact, '')), 80);
+    v_note       text := left(btrim(coalesce(p_note, '')), 200);
+    v_code       text;
+    v_try        integer := 0;
+begin
+    if v_name = '' then
+        raise exception 'Nama pemesan wajib diisi.' using errcode = 'P0001';
+    end if;
+
+    if v_contact = '' then
+        raise exception 'Kontak LINE/WhatsApp wajib diisi supaya admin bisa menghubungimu.' using errcode = 'P0001';
+    end if;
+
+    -- Maks 5 pesanan per IP per jam, supaya tidak ada yang membanjiri tabel tagihan.
+    select count(*) into v_recent
+      from public.order_requests r
+     where r.client_key = v_key
+       and r.created_at > now() - interval '1 hour';
+
+    if v_recent >= 5 then
+        raise exception 'Terlalu banyak pesanan dari jaringan ini. Coba lagi beberapa saat lagi.'
+            using errcode = 'P0001';
+    end if;
+
+    if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+        raise exception 'Keranjang pesanan kosong.' using errcode = 'P0001';
+    end if;
+
+    for v_item in select * from jsonb_array_elements(p_items) loop
+        v_item_count := v_item_count + 1;
+        if v_item_count > 10 then
+            raise exception 'Maksimal 10 jenis produk per pesanan.' using errcode = 'P0001';
+        end if;
+
+        if (v_item ->> 'product_id') !~ '^[0-9a-fA-F-]{36}$' then
+            raise exception 'Data pesanan tidak valid.' using errcode = 'P0001';
+        end if;
+
+        v_qty := greatest(1, least(99, coalesce((v_item ->> 'qty')::integer, 1)));
+
+        select * into v_product
+          from public.products p
+         where p.id = (v_item ->> 'product_id')::uuid
+           and p.is_active
+         for update;
+
+        if not found then
+            raise exception 'Ada produk yang sudah tidak tersedia. Muat ulang halaman lalu coba lagi.'
+                using errcode = 'P0001';
+        end if;
+
+        if v_product.stock < v_qty then
+            raise exception 'Stok "%" tinggal % buah.', v_product.name, v_product.stock
+                using errcode = 'P0001';
+        end if;
+
+        update public.products p
+           set stock = p.stock - v_qty
+         where p.id = v_product.id;
+
+        v_total := v_total + (v_product.price * v_qty);
+        v_desc := v_desc || case when v_desc = '' then '' else E'\n' end
+                  || v_product.name || ' x' || v_qty;
+    end loop;
+
+    v_desc := v_desc || E'\nKontak: ' || v_contact;
+    if v_note <> '' then
+        v_desc := v_desc || E'\nCatatan pembeli: ' || v_note;
+    end if;
+
+    -- Kode tagihan unik untuk pesanan marketplace: PCQ-MKT-XXXX-XXXX
+    loop
+        v_try := v_try + 1;
+        v_code := 'PCQ-MKT-' || upper(substr(md5(random()::text), 1, 4)) || '-' || upper(substr(md5(random()::text), 9, 4));
+        exit when not exists (select 1 from public.invoices i where i.invoice_code = v_code);
+        if v_try >= 5 then
+            raise exception 'Gagal membuat kode tagihan. Coba lagi.' using errcode = 'P0001';
+        end if;
+    end loop;
+
+    insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc)
+    values (v_code, v_name, 'Marketplace', v_total, 'Belum Bayar', v_desc);
+
+    insert into public.order_requests (client_key, invoice_code) values (v_key, v_code);
+    delete from public.order_requests d where d.created_at < now() - interval '7 days';
+
+    return v_code;
 end;
 $$;
 
@@ -583,6 +752,7 @@ $$;
 -- Hanya fungsi untuk website yang boleh dipanggil dari luar; fungsi bantu hanya dipakai di dalam database
 revoke all on function public.register_proof_upload(text)                          from public;
 revoke all on function public.can_delete_proof(text)                               from public;
+revoke all on function public.create_marketplace_order(jsonb, text, text, text)     from public;
 revoke all on function public.request_client_key()                                  from public, anon, authenticated;
 revoke all on function public.check_lookup_throttle()                               from public, anon, authenticated;
 revoke all on function public.get_customer_invoice(text)                            from public;
@@ -592,6 +762,7 @@ revoke all on function public.server_now()                                      
 
 grant execute on function public.register_proof_upload(text)                         to anon, authenticated;
 grant execute on function public.can_delete_proof(text)                              to anon, authenticated;
+grant execute on function public.create_marketplace_order(jsonb, text, text, text)    to anon, authenticated;
 grant execute on function public.get_customer_invoice(text)                            to anon, authenticated;
 grant execute on function public.set_customer_delivery_option(text, text)              to anon, authenticated;
 grant execute on function public.submit_customer_payment_proof(text, text, text, text) to anon, authenticated;
@@ -653,7 +824,7 @@ declare
     t text;
 begin
     if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices'] loop
+        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products'] loop
             if not exists (
                 select 1 from pg_publication_tables
                  where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
