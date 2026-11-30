@@ -40,7 +40,7 @@
     <script src="js/config.js?v=4"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=7">
+    <link rel="stylesheet" href="css/tailwind.css?v=9">
     <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -1369,6 +1369,18 @@
                     </p>
                 </div>
 
+                <div class="space-y-2.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                    <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Status & stok</p>
+                    <label class="flex items-start gap-2 text-xs font-bold text-slate-700">
+                        <input type="checkbox" id="product-soldout-input" class="w-4 h-4 accent-rose-500 mt-0.5">
+                        <span>Tandai <span class="text-rose-600">SOLD OUT</span> — barang habis, customer tidak bisa memesan</span>
+                    </label>
+                    <label class="flex items-start gap-2 text-xs font-bold text-slate-700">
+                        <input type="checkbox" id="product-showstock-input" checked class="w-4 h-4 accent-orange-500 mt-0.5">
+                        <span>Tampilkan jumlah stok ke customer</span>
+                    </label>
+                </div>
+
                 <label class="flex items-center gap-2 text-xs font-bold text-slate-600">
                     <input type="checkbox" id="product-active-input" checked class="w-4 h-4 accent-orange-500">
                     <span>Tampilkan di marketplace</span>
@@ -1911,6 +1923,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=10" defer></script>
+    <script src="js/app.js?v=11" defer></script>
 </body>
 </html>

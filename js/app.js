@@ -2181,7 +2181,8 @@ function renderMarketCategories() {
 function marketCardHtml(product, compact = false) {
     const image = safeHttpUrl(product.image_url);
     const stock = Number(product.stock) || 0;
-    const habis = stock <= 0;
+    const soldOut = Boolean(product.is_sold_out) || stock <= 0;
+    const showStock = product.show_stock !== false;
     const sold = Number(product.sold_count) || 0;
 
     const media = image
@@ -2190,15 +2191,15 @@ function marketCardHtml(product, compact = false) {
 
     const action = state.user
         ? `<button type="button" onclick="openProductModal('${product.id}')" class="text-[11px] font-extrabold text-slate-500 hover:text-slate-700 shrink-0">Edit</button>`
-        : habis
-            ? `<span class="text-[11px] font-extrabold text-rose-500 shrink-0">Habis</span>`
+        : soldOut
+            ? `<span class="text-[11px] font-extrabold text-rose-500 shrink-0">Sold Out</span>`
             : `<button type="button" onclick="openCheckoutModal('${product.id}')" class="text-[11px] font-extrabold text-orange-600 hover:text-orange-700 shrink-0">Beli</button>`;
 
     return `
         <div class="snap-start shrink-0 w-36 sm:w-44 clean-card rounded-2xl overflow-hidden flex flex-col">
             <div class="relative bg-lilac-50">
                 ${media}
-                ${habis ? '<span class="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-extrabold">Habis</span>' : ''}
+                ${soldOut ? '<span class="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-rose-600 text-white border border-rose-700 text-[10px] font-extrabold uppercase tracking-wide">Sold Out</span>' : ''}
             </div>
             <div class="p-2.5 flex-1 flex flex-col gap-1">
                 <h3 class="font-bold text-[11px] sm:text-xs text-slate-800 leading-snug line-clamp-2">${escapeHtml(product.name)}</h3>
@@ -2206,7 +2207,7 @@ function marketCardHtml(product, compact = false) {
                     <span class="font-display font-black text-xs sm:text-sm text-orange-600">${formatRupiah(product.price)}</span>
                     ${action}
                 </div>
-                <span class="text-[10px] text-slate-400 font-semibold">${sold} terjual</span>
+                <span class="text-[10px] text-slate-400 font-semibold">${sold} terjual${showStock && !soldOut ? ` · Stok ${stock}` : ''}</span>
             </div>
         </div>`;
 }
@@ -2545,7 +2546,8 @@ function renderMarketplace() {
     grid.innerHTML = products.map(product => {
         const image = safeHttpUrl(product.image_url);
         const stock = Number(product.stock) || 0;
-        const habis = stock <= 0;
+        const soldOut = Boolean(product.is_sold_out) || stock <= 0;
+        const showStock = product.show_stock !== false;
         const nonaktif = !product.is_active;
 
         const media = image
@@ -2556,21 +2558,24 @@ function renderMarketplace() {
 
         const badges = [
             category ? `<span class="px-2.5 py-1 rounded-full bg-white/90 text-slate-600 border border-slate-200 text-[11px] font-extrabold">${escapeHtml(category)}</span>` : '',
-            habis
-                ? '<span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-extrabold">Stok Habis</span>'
-                : `<span class="px-2.5 py-1 rounded-full bg-tosca-100 text-tosca-700 border border-tosca-200 text-[11px] font-extrabold">Stok ${stock}</span>`,
+            soldOut
+                ? '<span class="px-2.5 py-1 rounded-full bg-rose-600 text-white border border-rose-700 text-[11px] font-extrabold uppercase tracking-wide">Sold Out</span>'
+                : (showStock
+                    ? `<span class="px-2.5 py-1 rounded-full bg-tosca-100 text-tosca-600 border border-tosca-200 text-[11px] font-extrabold">Stok ${stock}</span>`
+                    : ''),
             nonaktif ? '<span class="px-2.5 py-1 rounded-full bg-slate-200 text-slate-600 border border-slate-300 text-[11px] font-extrabold">Nonaktif</span>' : ''
         ].join('');
 
         const action = state.user
             ? `<div class="flex flex-wrap items-center gap-1.5">
                     <button type="button" onclick="openProductModal('${product.id}')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-extrabold transition">Edit</button>
+                    <button type="button" onclick="toggleProductSoldOut('${product.id}')" class="px-2.5 py-1.5 rounded-xl ${product.is_sold_out ? 'bg-rose-600 border border-rose-700 text-white' : 'bg-white border border-slate-200 hover:bg-slate-50 text-slate-700'} text-[11px] font-extrabold transition">${product.is_sold_out ? 'Batalkan Sold Out' : 'Tandai Sold Out'}</button>
                     <button type="button" onclick="toggleProductActive('${product.id}')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-extrabold transition">${nonaktif ? 'Aktifkan' : 'Sembunyikan'}</button>
                     <button type="button" data-delete-type="product" data-delete-id="${escapeHtml(product.id)}" data-delete-label="${escapeHtml(product.name)}" class="px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 text-[11px] font-extrabold transition">Hapus</button>
                 </div>`
-            : `<button type="button" onclick="openCheckoutModal('${product.id}')" ${habis ? 'disabled' : ''} class="w-full sm:w-auto px-4 py-2.5 rounded-2xl ${habis ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white shadow-sm'} text-xs font-extrabold flex items-center justify-center gap-1.5 transition">
-                    <i data-lucide="shopping-bag" class="w-3.5 h-3.5"></i>
-                    <span>${habis ? 'Stok Habis' : 'Beli Sekarang'}</span>
+            : `<button type="button" onclick="openCheckoutModal('${product.id}')" ${soldOut ? 'disabled' : ''} class="w-full sm:w-auto px-4 py-2.5 rounded-2xl ${soldOut ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white shadow-sm'} text-xs font-extrabold flex items-center justify-center gap-1.5 transition">
+                    <i data-lucide="${soldOut ? 'ban' : 'shopping-bag'}" class="w-3.5 h-3.5"></i>
+                    <span>${soldOut ? 'Sold Out' : 'Beli Sekarang'}</span>
                 </button>`;
 
         return `
@@ -2605,6 +2610,8 @@ function openProductModal(id) {
     document.getElementById('product-stock-input').value = product ? Number(product.stock) : '';
     document.getElementById('product-category-input').value = product ? (product.category || '') : '';
     document.getElementById('product-sold-input').value = product ? (Number(product.sold_count) || 0) : 0;
+    document.getElementById('product-soldout-input').checked = product ? Boolean(product.is_sold_out) : false;
+    document.getElementById('product-showstock-input').checked = product ? product.show_stock !== false : true;
     document.getElementById('product-desc-input').value = product ? (product.description || '') : '';
     document.getElementById('product-image-url-input').value = product ? (product.image_url || '') : '';
     document.getElementById('product-active-input').checked = product ? Boolean(product.is_active) : true;
@@ -2669,6 +2676,8 @@ async function handleSaveProduct(e) {
             price: Number(document.getElementById('product-price-input').value) || 0,
             stock: Math.max(0, Math.floor(Number(document.getElementById('product-stock-input').value) || 0)),
             sold_count: Math.max(0, Math.floor(Number(document.getElementById('product-sold-input').value) || 0)),
+            is_sold_out: document.getElementById('product-soldout-input').checked,
+            show_stock: document.getElementById('product-showstock-input').checked,
             image_url: imageUrl || null,
             is_active: document.getElementById('product-active-input').checked
         };
@@ -2706,9 +2715,31 @@ async function toggleProductActive(id) {
     showToast(product.is_active ? 'Produk disembunyikan dari marketplace.' : 'Produk ditampilkan kembali.');
 }
 
+async function toggleProductSoldOut(id) {
+    if (!state.user || !sb) return;
+
+    const product = state.products.find(p => p.id === id);
+    if (!product) return;
+
+    const { error } = await sb.from('products').update({ is_sold_out: !product.is_sold_out }).eq('id', id);
+    if (error) {
+        showToast('Gagal mengubah status sold out.', 'error');
+        return;
+    }
+
+    await fetchAllData();
+    showToast(product.is_sold_out ? 'Produk kembali tersedia.' : 'Produk ditandai sold out.');
+}
+
 function openCheckoutModal(productId) {
     const product = state.products.find(p => p.id === productId);
     if (!product) return;
+
+    // Pengaman tambahan: tombol memang sudah disabled, tapi state bisa berubah (realtime).
+    if (product.is_sold_out || (Number(product.stock) || 0) <= 0) {
+        showToast('Produk ini sedang sold out.', 'error');
+        return;
+    }
 
     state.checkoutProductId = productId;
 
@@ -2724,7 +2755,11 @@ function openCheckoutModal(productId) {
 
     document.getElementById('checkout-name').textContent = product.name;
     document.getElementById('checkout-price').textContent = formatRupiah(product.price);
-    document.getElementById('checkout-stock').textContent = `Stok tersedia: ${Number(product.stock) || 0}`;
+    const checkoutStockEl = document.getElementById('checkout-stock');
+    if (checkoutStockEl) {
+        checkoutStockEl.textContent = `Stok tersedia: ${Number(product.stock) || 0}`;
+        checkoutStockEl.classList.toggle('hidden', product.show_stock === false);
+    }
 
     const qtyInput = document.getElementById('checkout-qty');
     qtyInput.max = String(Math.max(1, Number(product.stock) || 1));

@@ -174,6 +174,8 @@ create table if not exists public.products (
     image_url          text,
     is_active          boolean not null default true,
     sold_count         integer not null default 0 check (sold_count >= 0),
+    is_sold_out        boolean not null default false,   -- admin menandai barang habis
+    show_stock         boolean not null default true,    -- boleh tampilkan jumlah stok ke customer
     created_at         timestamptz not null default now(),
     updated_at_server  timestamptz not null default now()
 );
@@ -184,6 +186,8 @@ alter table public.products add column if not exists stock             integer n
 alter table public.products add column if not exists image_url         text;
 alter table public.products add column if not exists is_active         boolean not null default true;
 alter table public.products add column if not exists sold_count        integer not null default 0;
+alter table public.products add column if not exists is_sold_out       boolean not null default false;
+alter table public.products add column if not exists show_stock        boolean not null default true;
 alter table public.products add column if not exists updated_at_server timestamptz not null default now();
 
 -- 1i. Catatan pembuatan pesanan marketplace (untuk membatasi spam pesanan)
@@ -594,6 +598,11 @@ begin
 
         if not found then
             raise exception 'Ada produk yang sudah tidak tersedia. Muat ulang halaman lalu coba lagi.'
+                using errcode = 'P0001';
+        end if;
+
+        if v_product.is_sold_out then
+            raise exception 'Stok "%" sudah habis (sold out).', v_product.name
                 using errcode = 'P0001';
         end if;
 
