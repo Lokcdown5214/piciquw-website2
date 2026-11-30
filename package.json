@@ -1,0 +1,13 @@
+{
+  "name": "piciquw-website",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Website statis PICIQUW. Tailwind CSS di-build ke css/tailwind.css (tidak lagi memakai CDN).",
+  "scripts": {
+    "build:css": "tailwindcss -i ./css/tailwind.src.css -o ./css/tailwind.css --minify",
+    "watch:css": "tailwindcss -i ./css/tailwind.src.css -o ./css/tailwind.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}

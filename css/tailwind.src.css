@@ -1,0 +1,4 @@
+/* Sumber build CSS Tailwind. Hasilnya: css/tailwind.css (jangan diedit manual). */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
