@@ -40,7 +40,7 @@
     <script src="js/config.js?v=6"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=12">
+    <link rel="stylesheet" href="css/tailwind.css?v=14">
     <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -1155,18 +1155,16 @@
                     </p>
                 </div>
 
-                <!-- QnA Category Filter Pills -->
-                <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <button type="button" onclick="setQnaCategory('Batch & Pengiriman')" data-qna-cat="Batch & Pengiriman" class="qna-cat-pill px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-lilac-500 text-white shadow-xs transition">
-                        📦 Batch &amp; Pengiriman
-                    </button>
-                    <button type="button" onclick="setQnaCategory('Tagihan & Denda')" data-qna-cat="Tagihan & Denda" class="qna-cat-pill px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-50 text-slate-600 hover:bg-tosca-50 border border-slate-200 transition">
-                        💳 Tagihan &amp; Denda
-                    </button>
-                    <button type="button" onclick="setQnaCategory('Shopee & Layanan')" data-qna-cat="Shopee & Layanan" class="qna-cat-pill px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-50 text-slate-600 hover:bg-orange-50 border border-slate-200 transition">
-                        🛍️ Shopee &amp; Layanan
+                <!-- Panel admin QnA -->
+                <div id="qna-admin-bar" class="hidden flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-2xl bg-lilac-50 border-2 border-dashed border-lilac-300">
+                    <p class="text-[11px] font-bold text-lilac-700">Mode admin: kamu bisa menambah, mengubah, mengurutkan, atau menghapus pertanyaan QnA.</p>
+                    <button type="button" onclick="openQnaManager()" class="px-3.5 py-2 rounded-xl bg-lilac-600 hover:bg-lilac-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 transition">
+                        <i data-lucide="list-checks" class="w-4 h-4"></i> Kelola QnA
                     </button>
                 </div>
+
+                <!-- QnA Category Filter Pills (dibuat dari data) -->
+                <div id="qna-cat-pills" class="flex flex-wrap items-center gap-1.5 sm:gap-2"></div>
 
                 <!-- QnA Accordion List -->
                 <div id="qna-accordion-list" class="space-y-2.5"></div>
@@ -1590,6 +1588,74 @@
     </div>
 
     <!-- Checkout Marketplace (Customer) -->
+    <!-- Kelola QnA (Admin) -->
+    <div id="qna-manager-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-7 shadow-2xl border-2 border-lilac-200 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-5">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-lilac-100 to-tosca-100 flex items-center justify-center text-lilac-600">
+                        <i data-lucide="list-checks" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-extrabold text-lg text-slate-800">Kelola QnA</h3>
+                        <p class="text-xs text-slate-400 font-medium">Kategori &amp; pertanyaan yang tampil di halaman publik</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeModal('qna-manager-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2 mb-4">
+                <input type="text" id="qna-new-category-input" maxlength="40" placeholder="Nama kategori baru (mis. Marketplace)" class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs font-bold text-slate-800">
+                <button type="button" onclick="addQnaCategory()" class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold shrink-0 transition">Tambah Kategori</button>
+                <button type="button" onclick="openQnaItemEditor()" class="px-3.5 py-2.5 rounded-xl bg-lilac-600 hover:bg-lilac-700 text-white text-xs font-extrabold shrink-0 transition">+ Pertanyaan</button>
+            </div>
+
+            <div id="qna-manager-list" class="space-y-4"></div>
+        </div>
+    </div>
+
+    <!-- Editor Pertanyaan QnA (Admin) -->
+    <div id="qna-item-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border-2 border-lilac-200 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-5">
+                <div>
+                    <h3 id="qna-item-heading" class="font-display font-extrabold text-lg text-slate-800">Pertanyaan Baru</h3>
+                    <p class="text-xs text-slate-400 font-medium">Tampil di halaman QnA setelah disimpan</p>
+                </div>
+                <button type="button" onclick="closeModal('qna-item-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleSaveQnaItem(event)" class="space-y-3.5">
+                <input type="hidden" id="qna-item-id-input">
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Kategori</label>
+                    <select id="qna-item-category-input" class="w-full px-3.5 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs font-bold text-slate-800"></select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Pertanyaan</label>
+                    <input type="text" id="qna-item-question-input" required maxlength="160" placeholder="Bagaimana cara memesan di Marketplace?" class="w-full px-3.5 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-bold text-slate-800">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Jawaban</label>
+                    <textarea id="qna-item-answer-input" rows="6" maxlength="2000" required placeholder="Tulis jawaban lengkap. Boleh memakai <strong>tebal</strong>, <br> untuk baris baru, dan <a href=\"https://...\">tautan</a>." class="w-full px-3.5 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs font-medium text-slate-800"></textarea>
+                    <p class="text-[11px] text-slate-400 mt-1">Tag yang diizinkan: strong, b, em, i, br, code, ul, ol, li, a. Tag lain dibuang otomatis.</p>
+                </div>
+                <label class="flex items-center gap-2 text-xs font-bold text-slate-600">
+                    <input type="checkbox" id="qna-item-published-input" checked class="w-4 h-4 accent-lilac-500">
+                    <span>Tampilkan di halaman QnA</span>
+                </label>
+                <div class="flex items-center gap-3 pt-1">
+                    <button type="button" onclick="closeModal('qna-item-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
+                    <button type="submit" id="qna-item-save-btn" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-lilac-600 to-tosca-500 hover:from-lilac-700 hover:to-tosca-600 text-white font-extrabold text-sm shadow-md transition">Simpan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Voucher Baru (Admin) -->
     <div id="voucher-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
         <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border-2 border-orange-200 max-h-[90vh] overflow-y-auto">
@@ -2171,6 +2237,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=17" defer></script>
+    <script src="js/app.js?v=19" defer></script>
 </body>
 </html>

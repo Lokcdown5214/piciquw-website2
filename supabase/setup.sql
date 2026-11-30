@@ -267,6 +267,63 @@ create table if not exists public.restock_requests (
 create index if not exists restock_requests_product_idx
     on public.restock_requests (product_id, created_at desc);
 
+-- 1m. QnA yang bisa dikelola admin (halaman QnA & Kontak)
+create table if not exists public.qna_categories (
+    id            uuid primary key default gen_random_uuid(),
+    name          text not null unique,
+    display_order integer not null default 1
+);
+
+create table if not exists public.qna_items (
+    id            uuid primary key default gen_random_uuid(),
+    category_id   uuid not null references public.qna_categories (id) on delete cascade,
+    question      text not null,
+    answer        text not null default '',
+    display_order integer not null default 1,
+    is_published  boolean not null default true,
+    created_at    timestamptz not null default now()
+);
+
+create index if not exists qna_items_category_idx
+    on public.qna_items (category_id, display_order);
+
+-- Isi awal mengikuti QnA yang sebelumnya ditulis di js/content.js (hanya kalau kosong).
+do $$
+declare
+    v_cat uuid;
+begin
+    if not exists (select 1 from public.qna_categories) then
+    insert into public.qna_categories (name, display_order)
+    values ('Batch & Pengiriman', 1) returning id into v_cat;
+    insert into public.qna_items (category_id, question, answer, display_order) values
+        (v_cat, 'Bagaimana cara mengecek posisi paket batch pesanan saya?',
+         $q$Buka menu <strong>Batch Tracker</strong> di bagian atas halaman, lalu pilih negara asal pesanan kamu (<strong>Batch KR, CH, JP, atau THAI</strong>). Kamu bisa langsung melihat tahapan terkini batch pesananmu beserta catatan update dari admin.$q$, 1),
+        (v_cat, 'Apa arti dari 7 tahapan status di Batch Tracker?',
+         $q$1. <strong>Pre-order (PO):</strong> Pesanan sedang diproses/dibeli.<br>2. <strong>Shipping:</strong> Barang dikirim dari seller ke gudang negara asal.<br>3. <strong>WH Luar:</strong> Paket sudah tiba dan dikonsolidasi di gudang negara asal.<br>4. <strong>OTW INA:</strong> Paket sedang dalam perjalanan menuju Indonesia.<br>5. <strong>WH INA:</strong> Paket sudah mendarat di gudang Indonesia & sedang disortir.<br>6. <strong>Pelunasan:</strong> Tagihan pelunasan sudah diterbitkan untuk dibayar.<br>7. <strong>Done:</strong> Pesanan sudah selesai & dikirim ke alamatmu.$q$, 2);
+
+    insert into public.qna_categories (name, display_order)
+    values ('Tagihan & Denda', 2) returning id into v_cat;
+    insert into public.qna_items (category_id, question, answer, display_order) values
+        (v_cat, 'Bagaimana cara cek tagihan dan melakukan pembayaran?',
+         $q$Masuk ke menu <strong>Cek Tagihan</strong>, masukkan kode tagihan unik yang diberikan admin (contoh: <code>PCQ-7K4M-X9QA</code>), lalu klik <strong>Lihat Tagihan</strong>. Lakukan transfer sesuai nominal total yang tertera melalui <strong>QRIS</strong> atau rekening bank/e-wallet yang tersedia, kemudian unggah screenshot bukti bayar pada formulir di bagian bawah halaman tersebut.$q$, 1),
+        (v_cat, 'Berapa lama batas waktu pembayaran sebelum terkena denda?',
+         $q$Setiap tagihan memiliki masa <strong>bebas denda selama 3 hari (72 jam)</strong> sejak tagihan dibuat (kamu bisa melihat hitung mundur waktunya secara langsung di halaman tagihan). Jika melewati batas 3 hari dan belum dikonfirmasi lunas oleh admin, dikenakan denda keterlambatan <strong>Rp 2.000 / hari</strong> yang otomatis berhenti saat status diubah menjadi <strong>Lunas</strong>.$q$, 2),
+        (v_cat, 'Kenapa status tagihan saya berubah menjadi "Bukti Ditolak"?',
+         $q$Status ini muncul jika foto bukti transfer buram, terpotong, atau nominal/tujuan transfer belum sesuai. Kamu cukup membuka kembali kode tagihanmu, membaca catatan admin (jika ada), lalu mengunggah ulang screenshot bukti pembayaran yang jelas.$q$, 3);
+
+    insert into public.qna_categories (name, display_order)
+    values ('Shopee & Layanan', 3) returning id into v_cat;
+    insert into public.qna_items (category_id, question, answer, display_order) values
+        (v_cat, 'Apa bedanya opsi "CO Shopee" dan "Ditimbun" saat pembayaran?',
+         $q$<strong>CO Shopee:</strong> begitu bukti pembayaran kamu kirim, link checkout packing Shopee langsung muncul di halaman Cek Tagihan (tidak perlu menunggu tagihan dinyatakan lunas) untuk pengiriman barang ke rumah.<br><strong>Ditimbun:</strong> barang disimpan dulu oleh admin, jadi tidak ada link checkout Shopee yang diberikan.<br>Opsi dipilih saat mengirim bukti pembayaran. Jika ingin mengubahnya sebelum dinyatakan lunas, kirim ulang bukti bayar dengan opsi yang baru.$q$, 1),
+        (v_cat, 'Kapan dan di mana saya bisa mendapatkan link checkout packing Shopee?',
+         $q$Jika kamu memilih opsi <strong>CO Shopee</strong> saat mengirim bukti bayar, kotak berwarna oranye bertuliskan <strong>Link Checkout Packing Shopee</strong> langsung muncul di halaman Cek Tagihanmu begitu bukti pembayaran terkirim — tidak perlu menunggu tagihan berubah menjadi Lunas. Kalau link belum diisi admin, kotak itu akan menampilkan pesan untuk mengecek kembali nanti, dan link muncul otomatis tanpa perlu refresh.$q$, 2),
+        (v_cat, 'Apakah saya bisa mengganti alamat tujuan pengiriman?',
+         $q$Bisa! Karena pengiriman lokal ke rumah menggunakan checkout Shopee, kamu cukup memastikan alamat penerima di akun Shopee kamu sudah benar sebelum melakukan checkout link packing. Jika ada permintaan khusus, silakan hubungi <strong>LINE Admin PICIQUW</strong>.$q$, 3);
+    end if;
+end;
+$$;
+
 -- Isi awal dua baris (hanya kalau belum ada baris sama sekali)
 insert into public.market_sections (title, subtitle, sort_mode, max_items, display_order)
 select * from (values
@@ -402,7 +459,7 @@ begin
     for r in
         select policyname, tablename from pg_policies
          where schemaname = 'public'
-           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'order_requests', 'market_sections', 'market_section_products', 'vouchers', 'restock_requests')
+           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'order_requests', 'market_sections', 'market_section_products', 'vouchers', 'restock_requests', 'qna_categories', 'qna_items')
     loop
         execute format('drop policy %I on public.%I', r.policyname, r.tablename);
     end loop;
@@ -430,6 +487,8 @@ alter table public.market_section_products enable row level security;
 alter table public.vouchers               enable row level security;   -- tanpa policy: hanya lewat fungsi
 alter table public.restock_requests       enable row level security;
 alter table public.admins                 enable row level security;
+alter table public.qna_categories         enable row level security;
+alter table public.qna_items              enable row level security;
 
 
 -- Batch, status negara, info pembayaran: semua orang boleh melihat, hanya admin yang boleh mengubah
@@ -489,6 +548,20 @@ create policy "admins_admin_ubah" on public.admins
     for all to authenticated
     using ((select public.is_admin())) with check ((select public.is_admin()));
 
+-- QnA: semua orang membaca kategori & pertanyaan terbit; admin mengelola semuanya.
+create policy "qna_categories_baca_publik" on public.qna_categories
+    for select to anon, authenticated using (true);
+create policy "qna_categories_admin_ubah" on public.qna_categories
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
+create policy "qna_items_baca_publik" on public.qna_items
+    for select to anon, authenticated
+    using (is_published or (select public.is_admin()));
+create policy "qna_items_admin_ubah" on public.qna_items
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
 
 -- Hak dasar tabel (Supabase terbaru tidak selalu memberi hak otomatis)
 grant usage on schema public to anon, authenticated;
@@ -518,6 +591,9 @@ grant select, insert, update, delete on public.vouchers to authenticated;   -- d
 revoke all on public.restock_requests from anon, authenticated;
 grant select, delete on public.restock_requests to authenticated;            -- dibatasi policy admin
 grant select, insert, delete on public.admins to authenticated;             -- dibatasi policy admin
+
+grant select on public.qna_categories, public.qna_items to anon, authenticated;
+grant insert, update, delete on public.qna_categories, public.qna_items to authenticated;
 
 grant execute on function public.is_admin() to anon, authenticated;
 
@@ -1101,7 +1177,7 @@ declare
     t text;
 begin
     if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products', 'market_sections', 'market_section_products', 'vouchers'] loop
+        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products', 'market_sections', 'market_section_products', 'vouchers', 'qna_categories', 'qna_items'] loop
             if not exists (
                 select 1 from pg_publication_tables
                  where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t

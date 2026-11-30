@@ -2,8 +2,10 @@ let state = {
     currentPage: 'home',
     selectedCountry: 'KR',
     statusFilter: 'ALL',
-    qnaCategory: 'Batch & Pengiriman',
+    qnaCategory: '',            // id kategori QnA yang sedang dibuka (kosong = kategori pertama)
     openQnaIndex: -1,
+    qnaCategories: [],
+    qnaItems: [],
     user: null,
     comingSoonMap: { KR: false, CH: false, JP: true, THAI: true },
     batches: [],
@@ -113,6 +115,7 @@ function applySiteMetadata() {
 
 async function initApp() {
     document.getElementById('year').textContent = new Date().getFullYear();
+    renderQnaPills();
     renderQnaSection();
     renderSocialContacts();
     lucide.createIcons();
@@ -221,13 +224,15 @@ async function fetchAdminExtras() {
 async function fetchAllData() {
     if (!sb) return;
     try {
-        const [batchesRes, settingsRes, paymentRes, productsRes, sectionsRes, sectionItemsRes] = await Promise.all([
+        const [batchesRes, settingsRes, paymentRes, productsRes, sectionsRes, sectionItemsRes, qnaCatsRes, qnaItemsRes] = await Promise.all([
             sb.from('batches').select('*'),
             sb.from('country_settings').select('*'),
             sb.from('payment_settings').select('*').eq('id', 'default').maybeSingle(),
             sb.from('products').select('*').order('created_at', { ascending: false }),
             sb.from('market_sections').select('*').order('display_order', { ascending: true }),
-            sb.from('market_section_products').select('*')
+            sb.from('market_section_products').select('*'),
+            sb.from('qna_categories').select('*').order('display_order', { ascending: true }),
+            sb.from('qna_items').select('*').order('display_order', { ascending: true })
         ]);
 
         // Produk marketplace dibuat non-fatal: kalau tabelnya belum ada / gagal dimuat,
@@ -235,6 +240,8 @@ async function fetchAllData() {
         if (productsRes.error) console.warn('Gagal memuat produk marketplace:', productsRes.error.message);
         if (sectionsRes.error) console.warn('Gagal memuat baris rekomendasi:', sectionsRes.error.message);
         if (sectionItemsRes.error) console.warn('Gagal memuat isi baris rekomendasi:', sectionItemsRes.error.message);
+        if (qnaCatsRes.error) console.warn('Gagal memuat kategori QnA:', qnaCatsRes.error.message);
+        if (qnaItemsRes.error) console.warn('Gagal memuat pertanyaan QnA:', qnaItemsRes.error.message);
 
         if (batchesRes.error || settingsRes.error || paymentRes.error) {
             throw batchesRes.error || settingsRes.error || paymentRes.error;
@@ -261,6 +268,8 @@ async function fetchAllData() {
         if (productsRes.data) state.products = productsRes.data;
         if (sectionsRes.data) state.marketSections = sectionsRes.data;
         if (sectionItemsRes.data) state.marketSectionItems = sectionItemsRes.data;
+        if (qnaCatsRes.data) state.qnaCategories = qnaCatsRes.data;
+        if (qnaItemsRes.data) state.qnaItems = qnaItemsRes.data;
 
         if (state.user) {
             state.invoices = await fetchAllInvoicesPaged();
@@ -344,14 +353,10 @@ function setSyncStatus(status) {
 }
 
 // ==================== QNA & SOCIAL CONTACTS RENDERING ====================
-function setQnaCategory(category) {
-    state.qnaCategory = category;
+function setQnaCategory(categoryId) {
+    state.qnaCategory = categoryId;
     state.openQnaIndex = -1;
-    document.querySelectorAll('.qna-cat-pill').forEach(btn => {
-        btn.className = btn.dataset.qnaCat === category
-            ? 'qna-cat-pill px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-lilac-500 text-white shadow-xs transition'
-            : 'qna-cat-pill px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-50 text-slate-600 hover:bg-lilac-50 border border-slate-200 transition';
-    });
+    renderQnaPills();
     renderQnaSection();
 }
 
@@ -360,11 +365,117 @@ function toggleQnaItem(idx) {
     renderQnaSection();
 }
 
+// -------------------- QnA (dikelola admin) --------------------
+// Sebelum SQL dijalankan, halaman tetap terisi dari data bawaan di js/content.js.
+function getQnaCategoryList() {
+    if (state.qnaCategories.length > 0) {
+        return state.qnaCategories
+            .map((row, index) => ({
+                id: row.id,
+                name: row.name,
+                display_order: Number(row.display_order) || index + 1
+            }))
+            .sort((a, b) => a.display_order - b.display_order);
+    }
+
+    // Urutan ini meniru urutan pill sebelum QnA dipindah ke database.
+    const fallbackOrder = ['Batch & Pengiriman', 'Tagihan & Denda', 'Shopee & Layanan'];
+
+    return [...new Set(PICIQUW_QNA.map(item => item.category))]
+        .sort((a, b) => {
+            const indexA = fallbackOrder.indexOf(a);
+            const indexB = fallbackOrder.indexOf(b);
+            return (indexA === -1 ? 99 : indexA) - (indexB === -1 ? 99 : indexB);
+        })
+        .map((name, index) => ({ id: name, name, display_order: index + 1 }));
+}
+
+function getQnaItems(categoryId) {
+    if (state.qnaCategories.length > 0) {
+        return state.qnaItems
+            .filter(item => item.category_id === categoryId && (item.is_published || Boolean(state.user)))
+            .sort((a, b) => (Number(a.display_order) || 0) - (Number(b.display_order) || 0));
+    }
+
+    return PICIQUW_QNA
+        .filter(item => item.category === categoryId)
+        .map((item, index) => ({
+            id: `${categoryId}-${index}`,
+            question: item.question,
+            answer: item.answer,
+            is_published: true,
+            display_order: index + 1
+        }));
+}
+
+// Jawaban QnA berisi HTML terbatas. Hanya tag aman yang dipertahankan supaya admin
+// tidak bisa menyisipkan <script> atau atribut seperti onerror.
+const QNA_ALLOWED_TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'BR', 'CODE', 'UL', 'OL', 'LI', 'A', 'P']);
+
+function sanitizeQnaHtml(html) {
+    const doc = new DOMParser().parseFromString(`<div id="qna-root">${html || ''}</div>`, 'text/html');
+    const root = doc.getElementById('qna-root');
+    if (!root) return '';
+
+    // Tag berbahaya dibuang beserta isinya, bukan hanya dilepas tag-nya.
+    root.querySelectorAll('script, style, iframe, object, embed, form, link, meta').forEach(el => el.remove());
+
+    root.querySelectorAll('*').forEach(el => {
+        if (!QNA_ALLOWED_TAGS.has(el.tagName)) {
+            el.replaceWith(...el.childNodes);
+            return;
+        }
+
+        [...el.attributes].forEach(attr => {
+            const name = attr.name.toLowerCase();
+            const safeHref = el.tagName === 'A' && name === 'href' && /^https?:\/\//i.test(attr.value);
+            if (!safeHref) el.removeAttribute(attr.name);
+        });
+
+        if (el.tagName === 'A') {
+            el.setAttribute('target', '_blank');
+            el.setAttribute('rel', 'noopener noreferrer');
+        }
+    });
+
+    return root.innerHTML;
+}
+
+function renderQnaPills() {
+    const container = document.getElementById('qna-cat-pills');
+    if (!container) return;
+
+    const categories = getQnaCategoryList();
+    if (!state.qnaCategory || !categories.some(category => category.id === state.qnaCategory)) {
+        state.qnaCategory = categories[0] ? categories[0].id : '';
+    }
+
+    container.innerHTML = categories.map(category => {
+        const active = category.id === state.qnaCategory;
+        const style = active
+            ? 'font-extrabold bg-lilac-500 text-white shadow-sm'
+            : 'font-bold bg-slate-50 text-slate-600 hover:bg-lilac-50 border border-slate-200';
+
+        return `<button type="button" data-qna-cat="${escapeHtml(category.id)}" class="qna-cat-pill px-3.5 py-1.5 rounded-xl text-xs ${style} transition">${escapeHtml(category.name)}</button>`;
+    }).join('');
+
+    const adminBar = document.getElementById('qna-admin-bar');
+    if (adminBar) {
+        adminBar.classList.toggle('hidden', !state.user);
+        adminBar.classList.toggle('flex', Boolean(state.user));
+    }
+}
+
 function renderQnaSection() {
     const container = document.getElementById('qna-accordion-list');
     if (!container) return;
 
-    const filtered = PICIQUW_QNA.filter(item => item.category === state.qnaCategory);
+    const filtered = getQnaItems(state.qnaCategory);
+
+    if (filtered.length === 0) {
+        container.innerHTML = '<p class="text-xs text-slate-400 font-medium text-center py-4">Belum ada pertanyaan di kategori ini.</p>';
+        return;
+    }
 
     container.innerHTML = filtered.map((item, idx) => {
         const isOpen = state.openQnaIndex === idx;
@@ -385,7 +496,7 @@ function renderQnaSection() {
                 </button>
                 ${isOpen ? `
                     <div class="px-3.5 sm:px-4 pb-3.5 sm:pb-4 pt-0 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-lilac-100/80">
-                        <div class="pt-2.5">${item.answer}</div>
+                        <div class="pt-2.5">${sanitizeQnaHtml(item.answer)}</div>
                     </div>
                 ` : ''}
             </div>
@@ -623,6 +734,215 @@ function switchPage(page, scrollTop = true) {
     renderAll();
 }
 
+// ==================== KELOLA QnA (ADMIN) ====================
+function openQnaManager() {
+    if (!state.user) return;
+    renderQnaManager();
+    openModal('qna-manager-modal');
+}
+
+function renderQnaManager() {
+    const list = document.getElementById('qna-manager-list');
+    if (!list) return;
+
+    const categories = getQnaCategoryList();
+
+    if (categories.length === 0) {
+        list.innerHTML = '<p class="text-xs text-slate-400 font-medium text-center py-4">Belum ada kategori. Tambahkan kategori dulu di atas.</p>';
+        return;
+    }
+
+    list.innerHTML = categories.map((category, categoryIndex) => {
+        const items = state.qnaItems
+            .filter(item => item.category_id === category.id)
+            .sort((a, b) => (Number(a.display_order) || 0) - (Number(b.display_order) || 0));
+
+        const itemRows = items.length === 0
+            ? '<p class="text-[11px] text-slate-400 font-medium">Belum ada pertanyaan.</p>'
+            : items.map((item, itemIndex) => `
+                <div class="flex items-center gap-1.5 p-2 rounded-xl bg-slate-50">
+                    <div class="flex flex-col gap-0.5 shrink-0">
+                        <button type="button" data-qna-item-move="up" data-qna-item-id="${escapeHtml(item.id)}" ${itemIndex === 0 ? 'disabled' : ''} class="w-5 h-5 rounded bg-white border border-slate-200 text-[9px] font-black text-slate-600 disabled:opacity-30">↑</button>
+                        <button type="button" data-qna-item-move="down" data-qna-item-id="${escapeHtml(item.id)}" ${itemIndex === items.length - 1 ? 'disabled' : ''} class="w-5 h-5 rounded bg-white border border-slate-200 text-[9px] font-black text-slate-600 disabled:opacity-30">↓</button>
+                    </div>
+                    <p class="min-w-0 flex-1 text-[11px] font-bold text-slate-700 ${item.is_published ? '' : 'line-through opacity-60'}">${escapeHtml(item.question)}</p>
+                    <button type="button" data-qna-item-edit="${escapeHtml(item.id)}" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600 shrink-0">Edit</button>
+                    <button type="button" data-delete-type="qna_item" data-delete-id="${escapeHtml(item.id)}" data-delete-label="${escapeHtml(item.question)}" class="px-2 py-1 rounded-lg bg-rose-50 text-[10px] font-extrabold text-rose-600 shrink-0">Hapus</button>
+                </div>`).join('');
+
+        return `
+            <div class="p-3 rounded-2xl border-2 border-slate-200">
+                <div class="flex items-center gap-2 mb-2">
+                    <div class="flex flex-col gap-1 shrink-0">
+                        <button type="button" data-qna-cat-move="up" data-qna-cat-id="${escapeHtml(category.id)}" ${categoryIndex === 0 ? 'disabled' : ''} class="w-5 h-5 rounded bg-slate-100 text-[9px] font-black text-slate-600 disabled:opacity-30">↑</button>
+                        <button type="button" data-qna-cat-move="down" data-qna-cat-id="${escapeHtml(category.id)}" ${categoryIndex === categories.length - 1 ? 'disabled' : ''} class="w-5 h-5 rounded bg-slate-100 text-[9px] font-black text-slate-600 disabled:opacity-30">↓</button>
+                    </div>
+                    <p class="min-w-0 flex-1 text-xs font-extrabold text-slate-800 truncate">${escapeHtml(category.name)}</p>
+                    <span class="text-[10px] font-bold text-slate-400 shrink-0">${items.length} pertanyaan</span>
+                    <button type="button" data-delete-type="qna_category" data-delete-id="${escapeHtml(category.id)}" data-delete-label="kategori ${escapeHtml(category.name)} beserta pertanyaannya" class="px-2 py-1 rounded-lg bg-rose-50 text-[10px] font-extrabold text-rose-600 shrink-0">Hapus</button>
+                </div>
+                <div class="space-y-1.5">${itemRows}</div>
+            </div>`;
+    }).join('');
+
+    lucide.createIcons();
+}
+
+async function addQnaCategory() {
+    if (!state.user || !sb) return;
+
+    const input = document.getElementById('qna-new-category-input');
+    const name = (input?.value || '').trim();
+    if (!name) {
+        showToast('Nama kategori wajib diisi.', 'error');
+        return;
+    }
+
+    const nextOrder = getQnaCategoryList().reduce((max, category) => Math.max(max, Number(category.display_order) || 0), 0) + 1;
+    const { error } = await sb.from('qna_categories').insert([{ name, display_order: nextOrder }]);
+
+    if (error) {
+        showToast(error.message?.toLowerCase().includes('duplicate') ? 'Kategori itu sudah ada.' : 'Gagal menambah kategori.', 'error');
+        return;
+    }
+
+    if (input) input.value = '';
+    await fetchAllData();
+    renderQnaManager();
+    renderQnaPills();
+    renderQnaSection();
+    showToast('Kategori ditambahkan.');
+}
+
+function openQnaItemEditor(itemId) {
+    if (!state.user) return;
+
+    const select = document.getElementById('qna-item-category-input');
+    const categories = getQnaCategoryList();
+
+    if (categories.length === 0) {
+        showToast('Buat kategori QnA dulu.', 'error');
+        return;
+    }
+
+    select.innerHTML = categories
+        .map(category => `<option value="${escapeHtml(category.id)}">${escapeHtml(category.name)}</option>`)
+        .join('');
+
+    const item = itemId ? state.qnaItems.find(row => row.id === itemId) : null;
+
+    document.getElementById('qna-item-heading').textContent = item ? 'Edit Pertanyaan' : 'Pertanyaan Baru';
+    document.getElementById('qna-item-id-input').value = item ? item.id : '';
+    select.value = item ? item.category_id : state.qnaCategory;
+    document.getElementById('qna-item-question-input').value = item ? item.question : '';
+    document.getElementById('qna-item-answer-input').value = item ? item.answer : '';
+    document.getElementById('qna-item-published-input').checked = item ? Boolean(item.is_published) : true;
+
+    openModal('qna-item-modal');
+}
+
+async function handleSaveQnaItem(e) {
+    e.preventDefault();
+    if (!state.user || !sb) return;
+
+    const id = document.getElementById('qna-item-id-input').value;
+    const saveBtn = document.getElementById('qna-item-save-btn');
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Menyimpan...';
+
+    try {
+        const categoryId = document.getElementById('qna-item-category-input').value;
+        const payload = {
+            category_id: categoryId,
+            question: document.getElementById('qna-item-question-input').value.trim(),
+            answer: document.getElementById('qna-item-answer-input').value.trim(),
+            is_published: document.getElementById('qna-item-published-input').checked
+        };
+
+        if (!payload.question || !payload.answer) throw new Error('Pertanyaan dan jawaban wajib diisi.');
+
+        if (id) {
+            const { error } = await sb.from('qna_items').update(payload).eq('id', id);
+            if (error) throw error;
+        } else {
+            const nextOrder = state.qnaItems
+                .filter(item => item.category_id === categoryId)
+                .reduce((max, item) => Math.max(max, Number(item.display_order) || 0), 0) + 1;
+
+            const { error } = await sb.from('qna_items').insert([{ ...payload, display_order: nextOrder }]);
+            if (error) throw error;
+        }
+
+        closeModal('qna-item-modal');
+        await fetchAllData();
+        renderQnaManager();
+        renderQnaPills();
+        renderQnaSection();
+        showToast(id ? 'Pertanyaan diperbarui!' : 'Pertanyaan ditambahkan!');
+    } catch (err) {
+        console.error('Simpan QnA error:', err);
+        showToast(err?.message || 'Gagal menyimpan pertanyaan.', 'error');
+    } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Simpan';
+    }
+}
+
+async function moveQnaCategory(categoryId, direction) {
+    if (!state.user || !sb) return;
+
+    const categories = getQnaCategoryList();
+    const index = categories.findIndex(category => category.id === categoryId);
+    const target = direction === 'up' ? index - 1 : index + 1;
+    if (index < 0 || target < 0 || target >= categories.length) return;
+
+    [categories[index], categories[target]] = [categories[target], categories[index]];
+
+    const results = await Promise.all(categories.map((category, position) =>
+        sb.from('qna_categories').update({ display_order: position + 1 }).eq('id', category.id)
+    ));
+
+    if (results.some(result => result.error)) {
+        showToast('Gagal mengubah urutan kategori.', 'error');
+        return;
+    }
+
+    await fetchAllData();
+    renderQnaManager();
+    renderQnaPills();
+    renderQnaSection();
+}
+
+async function moveQnaItem(itemId, direction) {
+    if (!state.user || !sb) return;
+
+    const item = state.qnaItems.find(row => row.id === itemId);
+    if (!item) return;
+
+    const siblings = state.qnaItems
+        .filter(row => row.category_id === item.category_id)
+        .sort((a, b) => (Number(a.display_order) || 0) - (Number(b.display_order) || 0));
+
+    const index = siblings.findIndex(row => row.id === itemId);
+    const target = direction === 'up' ? index - 1 : index + 1;
+    if (index < 0 || target < 0 || target >= siblings.length) return;
+
+    [siblings[index], siblings[target]] = [siblings[target], siblings[index]];
+
+    const results = await Promise.all(siblings.map((row, position) =>
+        sb.from('qna_items').update({ display_order: position + 1 }).eq('id', row.id)
+    ));
+
+    if (results.some(result => result.error)) {
+        showToast('Gagal mengubah urutan pertanyaan.', 'error');
+        return;
+    }
+
+    await fetchAllData();
+    renderQnaManager();
+    renderQnaSection();
+}
+
 // ==================== DASHBOARD ADMIN ====================
 function renderDashboard() {
     if (!state.user) return;
@@ -744,6 +1064,7 @@ function renderAll() {
     renderBatches();
     renderAdminInvoices();
     renderMarketplace();
+    renderQnaPills();
     renderDashboard();
     lucide.createIcons();
 }
@@ -2412,6 +2733,8 @@ document.getElementById('confirm-delete-btn').addEventListener('click', async ()
         product: { table: 'products', pk: 'id' },
         market_section: { table: 'market_sections', pk: 'id' },
         voucher: { table: 'vouchers', pk: 'code' },
+        qna_item: { table: 'qna_items', pk: 'id' },
+        qna_category: { table: 'qna_categories', pk: 'id' },
         batch: { table: 'batches', pk: 'id' }
     };
     const target = tableMap[type] || tableMap.batch;
@@ -2440,6 +2763,11 @@ document.getElementById('confirm-delete-btn').addEventListener('click', async ()
         // Baris yang dihapus juga harus hilang dari daftar "Kelola Section" yang sedang terbuka.
         if (!document.getElementById('section-manager-modal')?.classList.contains('hidden')) {
             renderSectionManagerList();
+        }
+        if (!document.getElementById('qna-manager-modal')?.classList.contains('hidden')) {
+            renderQnaManager();
+            renderQnaPills();
+            renderQnaSection();
         }
         showToast('Data berhasil dihapus.');
     }
@@ -3810,6 +4138,30 @@ document.addEventListener('click', (e) => {
     const categoryChip = e.target.closest('[data-market-category]');
     if (categoryChip) {
         setMarketCategory(categoryChip.dataset.marketCategory);
+        return;
+    }
+
+    const qnaPill = e.target.closest('[data-qna-cat]');
+    if (qnaPill) {
+        setQnaCategory(qnaPill.dataset.qnaCat);
+        return;
+    }
+
+    const qnaCatMove = e.target.closest('[data-qna-cat-move]');
+    if (qnaCatMove) {
+        moveQnaCategory(qnaCatMove.dataset.qnaCatId, qnaCatMove.dataset.qnaCatMove);
+        return;
+    }
+
+    const qnaItemMove = e.target.closest('[data-qna-item-move]');
+    if (qnaItemMove) {
+        moveQnaItem(qnaItemMove.dataset.qnaItemId, qnaItemMove.dataset.qnaItemMove);
+        return;
+    }
+
+    const qnaItemEdit = e.target.closest('[data-qna-item-edit]');
+    if (qnaItemEdit) {
+        openQnaItemEditor(qnaItemEdit.dataset.qnaItemEdit);
         return;
     }
 
