@@ -297,7 +297,7 @@ async function refreshActiveCustomerInvoice() {
 
         if (inv.status !== 'Lunas' && fresh.status === 'Lunas') {
             showToast('Pembayaranmu sudah dikonfirmasi Lunas! ✨');
-        } else if (inv.status === 'Lunas' && !inv.shopee_link && fresh.shopee_link) {
+        } else if (!inv.shopee_link && fresh.shopee_link) {
             showToast('Link checkout packing Shopee sudah tersedia!');
         }
     } catch (err) {
@@ -866,10 +866,15 @@ function renderCustomerInvoiceResult() {
     const shopeePending = document.getElementById('shopee-link-pending');
 
     // Ditimbun -> tidak ada link Shopee, tampilkan kotak info ditimbun.
-    // CO Shopee (atau tagihan lama tanpa pilihan) -> kotak link Shopee seperti sebelumnya.
+    // CO Shopee (atau tagihan lama tanpa pilihan) -> kotak link Shopee.
     document.getElementById('stockpile-box').classList.toggle('hidden', !(isVerified && isStockpile));
 
-    if (isVerified && !isStockpile) {
+    // Link Shopee tampil begitu customer mengirim bukti pembayaran (status "Menunggu
+    // Verifikasi"), tanpa menunggu admin menandai Lunas. Untuk "Bukti Ditolak" link
+    // tetap disembunyikan karena pembayarannya belum dianggap sah.
+    const isPaymentSubmitted = isVerified || inv.status === 'Menunggu Verifikasi';
+
+    if (isPaymentSubmitted && !isStockpile) {
         shopeeBox.classList.remove('hidden');
         const normalizedShopeeUrl = normalizeUrl(inv.shopee_link);
         if (normalizedShopeeUrl) {

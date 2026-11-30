@@ -30,7 +30,7 @@ const PICIQUW_QNA = [
     {
         category: 'Shopee & Layanan',
         question: 'Apa bedanya opsi "CO Shopee" dan "Ditimbun" saat pembayaran?',
-        answer: '<strong>CO Shopee:</strong> setelah tagihan dinyatakan Lunas, kamu langsung mendapat link checkout packing Shopee di halaman Cek Tagihan untuk pengiriman barang ke rumah.<br><strong>Ditimbun:</strong> barang disimpan dulu oleh admin, jadi tidak ada link checkout Shopee yang diberikan.<br>Opsi dipilih saat mengirim bukti pembayaran. Jika ingin mengubahnya sebelum dinyatakan lunas, kirim ulang bukti bayar dengan opsi yang baru.'
+        answer: '<strong>CO Shopee:</strong> begitu bukti pembayaran kamu kirim, link checkout packing Shopee langsung muncul di halaman Cek Tagihan (tidak perlu menunggu tagihan dinyatakan lunas) untuk pengiriman barang ke rumah.<br><strong>Ditimbun:</strong> barang disimpan dulu oleh admin, jadi tidak ada link checkout Shopee yang diberikan.<br>Opsi dipilih saat mengirim bukti pembayaran. Jika ingin mengubahnya sebelum dinyatakan lunas, kirim ulang bukti bayar dengan opsi yang baru.'
     },
     {
         category: 'Batch & Pengiriman',
@@ -60,7 +60,7 @@ const PICIQUW_QNA = [
     {
         category: 'Shopee & Layanan',
         question: 'Kapan dan di mana saya bisa mendapatkan link checkout packing Shopee?',
-        answer: 'Jika kamu memilih opsi <strong>CO Shopee</strong> saat mengirim bukti bayar, setelah bukti pembayaran kamu diverifikasi dan status tagihan berubah menjadi <strong>Lunas</strong>, kotak berwarna oranye bertuliskan <strong>Link Checkout Packing Shopee</strong> akan otomatis terbuka di halaman Cek Tagihanmu. Silakan klik tombol tersebut untuk checkout biaya packing & ongkir lokal ke rumahmu.'
+        answer: 'Jika kamu memilih opsi <strong>CO Shopee</strong> saat mengirim bukti bayar, kotak berwarna oranye bertuliskan <strong>Link Checkout Packing Shopee</strong> langsung muncul di halaman Cek Tagihanmu begitu bukti pembayaran terkirim — tidak perlu menunggu tagihan berubah menjadi Lunas. Kalau link belum diisi admin, kotak itu akan menampilkan pesan untuk mengecek kembali nanti, dan link muncul otomatis tanpa perlu refresh. Silakan klik tombol berwarna oranye untuk checkout biaya packing & ongkir lokal ke rumahmu.'
     },
     {
         category: 'Shopee & Layanan',

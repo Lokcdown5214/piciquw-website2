@@ -11,6 +11,9 @@
 --   2. Admin sekarang boleh MEMBACA public.invoice_lookup_misses lewat
 --      dashboard/website (sebelumnya hanya bisa dilihat via SQL Editor).
 --      Anon tetap tidak punya akses sama sekali.
+--   3. get_customer_invoice() mengirim link Shopee begitu customer mengirim bukti
+--      bayar (status "Menunggu Verifikasi"), bukan hanya setelah Lunas. Opsi
+--      Ditimbun dan status "Bukti Ditolak" tetap tidak menampilkan link.
 --  Jalankan ulang file ini kalau perubahan di atas mau dipakai di Supabase.
 --
 --  CARA PAKAI
@@ -278,7 +281,9 @@ begin
 end;
 $$;
 
--- 4c. Cari tagihan berdasarkan kode. Link Shopee baru ikut dikirim kalau sudah Lunas & bukan Ditimbun.
+-- 4c. Cari tagihan berdasarkan kode. Link Shopee ikut dikirim begitu customer mengirim bukti
+--     pembayaran (status Menunggu Verifikasi atau Lunas) dan opsinya bukan Ditimbun, supaya
+--     customer tidak perlu menunggu admin menandai Lunas untuk checkout packing.
 create or replace function public.get_customer_invoice(p_code text)
 returns table (
     invoice_code     text,
@@ -312,7 +317,8 @@ begin
     return query
         select i.invoice_code, i.customer_name, i.batch_info, i.amount, i.status,
                i.created_at, i.lunas_at, i.items_desc, i.admin_note, i.delivery_option,
-               case when i.status = 'Lunas' and i.delivery_option is distinct from 'ditimbun'
+               case when i.status in ('Menunggu Verifikasi', 'Lunas')
+                     and i.delivery_option is distinct from 'ditimbun'
                     then i.shopee_link else '' end,
                i.proof_url, i.proof_note, i.paid_at
           from public.invoices i
