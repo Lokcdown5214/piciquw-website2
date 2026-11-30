@@ -57,14 +57,27 @@
 -- 0. PENANDA ADMIN
 --    Ganti email di bawah ini kalau email admin berubah (dan ubah juga ADMIN_EMAIL di js/config.js).
 -- ---------------------------------------------------------------------
+-- Daftar admin (bisa lebih dari satu orang). Dibuat sebelum is_admin() karena
+-- fungsi itu membaca tabel ini.
+create table if not exists public.admins (
+    email      text primary key,
+    created_at timestamptz not null default now()
+);
+insert into public.admins (email) values ('jcehyungf@gmail.com') on conflict (email) do nothing;
+
+-- security definer supaya pembacaan tabel admins tidak memicu rekursi policy.
 create or replace function public.is_admin()
 returns boolean
 language sql
 stable
+security definer
 set search_path = ''
 as $$
   select coalesce(auth.jwt() ->> 'role', '') = 'authenticated'
-     and lower(coalesce(auth.jwt() ->> 'email', '')) = lower('jcehyungf@gmail.com');
+     and exists (
+         select 1 from public.admins a
+          where lower(a.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+     );
 $$;
 
 
@@ -416,6 +429,7 @@ alter table public.market_sections        enable row level security;
 alter table public.market_section_products enable row level security;
 alter table public.vouchers               enable row level security;   -- tanpa policy: hanya lewat fungsi
 alter table public.restock_requests       enable row level security;
+alter table public.admins                 enable row level security;
 
 
 -- Batch, status negara, info pembayaran: semua orang boleh melihat, hanya admin yang boleh mengubah
@@ -466,6 +480,15 @@ create policy "restock_requests_admin_semua" on public.restock_requests
     for all to authenticated
     using ((select public.is_admin())) with check ((select public.is_admin()));
 
+-- Admin boleh membaca barisnya sendiri (dipakai website untuk tahu dia admin),
+-- dan admin aktif boleh mengelola daftar admin lainnya.
+create policy "admins_baca_sendiri" on public.admins
+    for select to authenticated
+    using (lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')) or (select public.is_admin()));
+create policy "admins_admin_ubah" on public.admins
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
 
 -- Hak dasar tabel (Supabase terbaru tidak selalu memberi hak otomatis)
 grant usage on schema public to anon, authenticated;
@@ -494,6 +517,7 @@ revoke all on public.vouchers from anon, authenticated;
 grant select, insert, update, delete on public.vouchers to authenticated;   -- dibatasi policy admin
 revoke all on public.restock_requests from anon, authenticated;
 grant select, delete on public.restock_requests to authenticated;            -- dibatasi policy admin
+grant select, insert, delete on public.admins to authenticated;             -- dibatasi policy admin
 
 grant execute on function public.is_admin() to anon, authenticated;
 

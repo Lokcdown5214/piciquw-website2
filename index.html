@@ -34,13 +34,13 @@
     <!-- Supabase JS Client -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
     <!-- SheetJS (Export Excel .xlsx) -->
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.20.3/dist/xlsx.full.min.js"></script>
 
     <!-- Pengaturan aplikasi (dimuat di head agar siap sebelum halaman tampil) -->
-    <script src="js/config.js?v=5"></script>
+    <script src="js/config.js?v=6"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=11">
+    <link rel="stylesheet" href="css/tailwind.css?v=12">
     <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -180,6 +180,10 @@
                 <button onclick="switchPage('billing')" data-nav="billing" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-tosca-50">
                     <i data-lucide="receipt" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
                     <span>Cek Tagihan</span>
+                </button>
+                <button onclick="switchPage('dashboard')" data-nav="dashboard" id="nav-dashboard" class="hidden nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-lilac-50">
+                    <i data-lucide="layout-dashboard" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
+                    <span>Dashboard</span>
                 </button>
                 <button onclick="switchPage('help')" data-nav="help" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-lilac-50">
                     <i data-lucide="help-circle" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
@@ -580,6 +584,7 @@
                             <button onclick="setAdminInvoiceFilter('Belum Bayar')" data-inv-filter="Belum Bayar" class="inv-filter-pill px-3 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-600">💳 Belum Bayar</button>
                             <button onclick="setAdminInvoiceFilter('Lunas')" data-inv-filter="Lunas" class="inv-filter-pill px-3 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-600">✅ Lunas</button>
                             <button onclick="setAdminInvoiceFilter('Bukti Ditolak')" data-inv-filter="Bukti Ditolak" class="inv-filter-pill px-3 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-600">⚠️ Bukti Ditolak</button>
+                            <button onclick="setAdminInvoiceFilter('BELUM_BUKTI')" data-inv-filter="BELUM_BUKTI" class="inv-filter-pill px-3 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-600">📤 Belum Upload Bukti</button>
                         </div>
                     </div>
 
@@ -1052,6 +1057,74 @@
             </div>
         </section>
 
+        <!-- ==================== PAGE 4b: DASHBOARD ADMIN ==================== -->
+        <section id="page-dashboard" class="hidden max-w-6xl mx-auto space-y-6 sm:space-y-8">
+            <div>
+                <h1 class="font-display text-2xl sm:text-4xl font-black tracking-wide text-slate-800">Dashboard Admin</h1>
+                <p class="text-slate-500 text-sm font-medium mt-1">Ringkasan penjualan, stok, dan permintaan customer.</p>
+            </div>
+
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div class="clean-card rounded-3xl p-4">
+                    <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Pendapatan Bulan Ini</p>
+                    <p id="dash-revenue" class="font-display font-black text-xl sm:text-2xl text-tosca-600 mt-1">Rp 0</p>
+                </div>
+                <div class="clean-card rounded-3xl p-4">
+                    <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Pesanan Bulan Ini</p>
+                    <p id="dash-orders" class="font-display font-black text-xl sm:text-2xl text-slate-800 mt-1">0</p>
+                </div>
+                <div class="clean-card rounded-3xl p-4">
+                    <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Menunggu Verifikasi</p>
+                    <p id="dash-pending" class="font-display font-black text-xl sm:text-2xl text-amber-600 mt-1">0</p>
+                </div>
+                <div class="clean-card rounded-3xl p-4">
+                    <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Stok Menipis (&lt;3)</p>
+                    <p id="dash-lowstock" class="font-display font-black text-xl sm:text-2xl text-rose-600 mt-1">0</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+                <div class="clean-card rounded-3xl p-4 sm:p-5">
+                    <h2 class="font-display font-black text-base text-slate-800">Produk terlaris</h2>
+                    <div id="dash-top-products" class="space-y-2 mt-3"></div>
+                </div>
+                <div class="clean-card rounded-3xl p-4 sm:p-5">
+                    <h2 class="font-display font-black text-base text-slate-800">Permintaan restock</h2>
+                    <p class="text-[11px] text-slate-400 font-medium mt-0.5">Customer yang ingin dikabari saat barang habis kembali tersedia.</p>
+                    <div id="dash-restock-list" class="space-y-2 mt-3"></div>
+                </div>
+            </div>
+
+            <div class="clean-card rounded-3xl p-4 sm:p-5">
+                <div class="flex items-center justify-between gap-3">
+                    <h2 class="font-display font-black text-base text-slate-800">Voucher</h2>
+                    <button type="button" onclick="openVoucherModal()" class="px-3.5 py-2 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition">
+                        <i data-lucide="plus-circle" class="w-4 h-4"></i> Voucher
+                    </button>
+                </div>
+                <div id="dash-voucher-list" class="space-y-2 mt-3"></div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
+                <div class="clean-card rounded-3xl p-4 sm:p-5">
+                    <h2 class="font-display font-black text-base text-slate-800">Admin</h2>
+                    <p class="text-[11px] text-slate-400 font-medium mt-0.5">Semua admin bisa login dan mengelola situs.</p>
+                    <div id="dash-admin-list" class="space-y-2 mt-3"></div>
+                    <div class="flex gap-2 mt-3">
+                        <input type="email" id="dash-admin-email" placeholder="email@gmail.com" class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-xs font-bold text-slate-800">
+                        <button type="button" onclick="addAdminEmail()" class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold shrink-0 transition">Tambah</button>
+                    </div>
+                </div>
+                <div class="clean-card rounded-3xl p-4 sm:p-5">
+                    <h2 class="font-display font-black text-base text-slate-800">Export &amp; alat</h2>
+                    <p class="text-[11px] text-slate-400 font-medium mt-0.5">Backup daftar produk beserta stok dan angka terjual.</p>
+                    <button type="button" onclick="exportProductsToExcel()" class="mt-3 w-full py-3 rounded-2xl bg-white border-2 border-orange-200 hover:bg-orange-50 text-orange-700 text-xs font-extrabold flex items-center justify-center gap-1.5 transition">
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export Produk (.xlsx)
+                    </button>
+                </div>
+            </div>
+        </section>
+
         <!-- ==================== PAGE 5: QNA & CONTACT PERSON (HALAMAN KHUSUS) ==================== -->
         <section id="page-help" class="hidden max-w-5xl mx-auto space-y-6 sm:space-y-8">
             <div class="text-center max-w-2xl mx-auto">
@@ -1517,6 +1590,55 @@
     </div>
 
     <!-- Checkout Marketplace (Customer) -->
+    <!-- Voucher Baru (Admin) -->
+    <div id="voucher-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border-2 border-orange-200 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-5">
+                <div>
+                    <h3 class="font-display font-extrabold text-lg text-slate-800">Voucher Baru</h3>
+                    <p class="text-xs text-slate-400 font-medium">Kode potongan untuk checkout marketplace</p>
+                </div>
+                <button type="button" onclick="closeModal('voucher-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleSaveVoucher(event)" class="space-y-3.5">
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Kode</label>
+                    <input type="text" id="voucher-code-input" required maxlength="32" placeholder="PROMO10" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold uppercase text-slate-800">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Jenis</label>
+                        <select id="voucher-kind-input" class="w-full px-3 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-xs font-bold text-slate-800">
+                            <option value="amount">Potongan Rupiah</option>
+                            <option value="percent">Persen (%)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Nilai</label>
+                        <input type="number" id="voucher-value-input" min="0" step="1" required placeholder="10000" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold text-slate-800">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Min. belanja</label>
+                        <input type="number" id="voucher-min-input" min="0" step="1000" value="0" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold text-slate-800">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Kuota (kosong = bebas)</label>
+                        <input type="number" id="voucher-max-input" min="1" step="1" placeholder="20" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold text-slate-800">
+                    </div>
+                </div>
+                <div class="flex items-center gap-3 pt-1">
+                    <button type="button" onclick="closeModal('voucher-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
+                    <button type="submit" id="voucher-save-btn" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white font-extrabold text-sm shadow-md shadow-orange-200 transition">Simpan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Detail Produk (Customer) -->
     <div id="product-detail-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
         <div class="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border-2 border-orange-200 max-h-[92vh] overflow-y-auto">
@@ -2049,6 +2171,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=16" defer></script>
+    <script src="js/app.js?v=17" defer></script>
 </body>
 </html>

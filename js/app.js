@@ -25,6 +25,9 @@ let state = {
     voucher: { code: '', discount: 0 },
     marketSections: [],
     marketSectionItems: [],
+    adminEmails: [],
+    vouchers: [],
+    restockRequests: [],
     // Sengaja kosong: kalau data payment_settings gagal dimuat, customer tidak boleh
     // melihat nomor rekening karangan. UI menampilkan pesan "hubungi admin" saja.
     paymentSettings: {
@@ -44,7 +47,27 @@ function normalizeSupabaseUrl(raw) {
 }
 
 function isAuthorizedAdmin(user) {
-    return Boolean(user && user.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase());
+    if (!user || !user.email) return false;
+
+    const email = user.email.toLowerCase();
+    return email === ADMIN_EMAIL.toLowerCase() || state.adminEmails.includes(email);
+}
+
+// Admin utama selalu diizinkan; admin tambahan dicek ke tabel admins (RLS hanya
+// memperbolehkan membaca baris sendiri).
+async function resolveAdmin(user) {
+    if (!user || !user.email) return null;
+
+    const email = user.email.toLowerCase();
+    if (email === ADMIN_EMAIL.toLowerCase()) return user;
+
+    if (!sb) return null;
+
+    const { data, error } = await sb.from('admins').select('email');
+    if (error) console.warn('Gagal memeriksa daftar admin:', error.message);
+
+    state.adminEmails = (data || []).map(row => (row.email || '').toLowerCase());
+    return isAuthorizedAdmin(user) ? user : null;
 }
 
 // og:image / og:url / canonical harus absolut supaya preview link di WhatsApp,
@@ -100,10 +123,11 @@ async function initApp() {
     await syncServerTime();
 
     const { data: { session } } = await sb.auth.getSession();
-    state.user = isAuthorizedAdmin(session?.user) ? session.user : null;
+    state.user = await resolveAdmin(session?.user);
 
-    sb.auth.onAuthStateChange((_event, session) => {
-        state.user = isAuthorizedAdmin(session?.user) ? session.user : null;
+    sb.auth.onAuthStateChange(async (_event, session) => {
+        state.user = await resolveAdmin(session?.user);
+        await fetchAllData();
         renderAll();
     });
 
@@ -174,6 +198,26 @@ function showDataError(message) {
     banner.classList.add('flex');
 }
 
+// Data tambahan khusus admin: voucher, permintaan restock, dan daftar admin.
+// Semuanya non-fatal supaya dashboard tetap jalan walau SQL-nya belum dijalankan.
+async function fetchAdminExtras() {
+    if (!sb || !state.user) return;
+
+    const [vouchersRes, restockRes, adminsRes] = await Promise.all([
+        sb.from('vouchers').select('*').order('created_at', { ascending: false }),
+        sb.from('restock_requests').select('*, products(name)').order('created_at', { ascending: false }).limit(50),
+        sb.from('admins').select('email')
+    ]);
+
+    if (vouchersRes.error) console.warn('Gagal memuat voucher:', vouchersRes.error.message);
+    if (restockRes.error) console.warn('Gagal memuat permintaan restock:', restockRes.error.message);
+    if (adminsRes.error) console.warn('Gagal memuat daftar admin:', adminsRes.error.message);
+
+    if (vouchersRes.data) state.vouchers = vouchersRes.data;
+    if (restockRes.data) state.restockRequests = restockRes.data;
+    if (adminsRes.data) state.adminEmails = adminsRes.data.map(row => (row.email || '').toLowerCase());
+}
+
 async function fetchAllData() {
     if (!sb) return;
     try {
@@ -220,6 +264,7 @@ async function fetchAllData() {
 
         if (state.user) {
             state.invoices = await fetchAllInvoicesPaged();
+            await fetchAdminExtras();
         }
 
         if (state.activeCustomerInvoice) {
@@ -567,6 +612,7 @@ function switchPage(page, scrollTop = true) {
     document.getElementById('page-tracker').classList.toggle('hidden', page !== 'tracker');
     document.getElementById('page-billing').classList.toggle('hidden', page !== 'billing');
     document.getElementById('page-market').classList.toggle('hidden', page !== 'market');
+    document.getElementById('page-dashboard').classList.toggle('hidden', page !== 'dashboard');
     document.getElementById('page-help').classList.toggle('hidden', page !== 'help');
 
     setActiveNavPill(page);
@@ -577,13 +623,128 @@ function switchPage(page, scrollTop = true) {
     renderAll();
 }
 
+// ==================== DASHBOARD ADMIN ====================
+function renderDashboard() {
+    if (!state.user) return;
+
+    const now = new Date();
+    const sameMonth = (value) => {
+        if (!value) return false;
+        const date = new Date(value);
+        return !Number.isNaN(date.getTime())
+            && date.getMonth() === now.getMonth()
+            && date.getFullYear() === now.getFullYear();
+    };
+
+    const revenue = state.invoices
+        .filter(inv => inv.status === 'Lunas' && sameMonth(inv.paid_at_server || inv.lunas_at || inv.created_at))
+        .reduce((sum, inv) => sum + calculateInvoicePenalty(inv).totalAmount, 0);
+
+    const ordersThisMonth = state.invoices
+        .filter(inv => (inv.batch_info || '') === 'Marketplace' && sameMonth(inv.created_at))
+        .length;
+
+    const setText = (id, value) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = value;
+    };
+
+    setText('dash-revenue', formatRupiah(revenue));
+    setText('dash-orders', String(ordersThisMonth));
+    setText('dash-pending', String(state.invoices.filter(inv => inv.status === 'Menunggu Verifikasi').length));
+    setText('dash-lowstock', String(state.products.filter(p => p.is_active !== false && (Number(p.stock) || 0) < 3).length));
+
+    // Produk terlaris (data sold_count dari pesanan marketplace)
+    const topEl = document.getElementById('dash-top-products');
+    if (topEl) {
+        const top = [...state.products]
+            .sort((a, b) => (Number(b.sold_count) || 0) - (Number(a.sold_count) || 0))
+            .slice(0, 5);
+
+        topEl.innerHTML = top.length === 0
+            ? '<p class="text-xs text-slate-400 font-medium">Belum ada produk.</p>'
+            : top.map(p => `
+                <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50">
+                    <span class="min-w-0 flex-1 text-xs font-bold text-slate-700 truncate">${escapeHtml(p.name)}</span>
+                    <span class="text-[11px] font-extrabold text-orange-600 shrink-0">${Number(p.sold_count) || 0} terjual</span>
+                    <span class="text-[11px] font-bold text-slate-400 shrink-0">stok ${Number(p.stock) || 0}</span>
+                </div>`).join('');
+    }
+
+    // Permintaan restock
+    const restockEl = document.getElementById('dash-restock-list');
+    if (restockEl) {
+        const requests = state.restockRequests || [];
+
+        restockEl.innerHTML = requests.length === 0
+            ? '<p class="text-xs text-slate-400 font-medium">Belum ada permintaan.</p>'
+            : requests.slice(0, 6).map(row => {
+                const productName = row.products?.name || 'Produk terhapus';
+                return `
+                    <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50">
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs font-bold text-slate-700 truncate">${escapeHtml(productName)}</p>
+                            <p class="text-[10px] text-slate-400">${escapeHtml(formatTimestampOrRaw(row.created_at))}</p>
+                        </div>
+                        <button type="button" data-copy="${escapeHtml(row.contact)}" data-copy-msg="Kontak disalin!" class="text-[11px] font-extrabold text-orange-600 shrink-0 truncate max-w-[45%]">${escapeHtml(row.contact)}</button>
+                    </div>`;
+            }).join('');
+    }
+
+    // Voucher
+    const voucherEl = document.getElementById('dash-voucher-list');
+    if (voucherEl) {
+        const vouchers = state.vouchers || [];
+
+        voucherEl.innerHTML = vouchers.length === 0
+            ? '<p class="text-xs text-slate-400 font-medium">Belum ada voucher.</p>'
+            : vouchers.map(v => {
+                const valueText = v.kind === 'percent' ? `${Number(v.value) || 0}%` : formatRupiah(v.value);
+                const usage = v.max_uses ? `${v.used_count}/${v.max_uses} dipakai` : `${v.used_count}× dipakai`;
+                const minText = Number(v.min_total) > 0 ? ` • min ${formatRupiah(v.min_total)}` : '';
+
+                return `
+                    <div class="flex items-center gap-2 p-2 rounded-xl ${v.is_active ? 'bg-slate-50' : 'bg-slate-100 opacity-70'}">
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs font-extrabold text-slate-800 truncate">${escapeHtml(v.code)} <span class="text-orange-600">${escapeHtml(valueText)}</span></p>
+                            <p class="text-[10px] text-slate-400">${escapeHtml(usage + minText)}${v.is_active ? '' : ' • nonaktif'}</p>
+                        </div>
+                        <button type="button" onclick="toggleVoucherActive('${escapeHtml(v.code)}')" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600 shrink-0">${v.is_active ? 'Matikan' : 'Aktifkan'}</button>
+                        <button type="button" data-delete-type="voucher" data-delete-id="${escapeHtml(v.code)}" data-delete-label="voucher ${escapeHtml(v.code)}" class="px-2 py-1 rounded-lg bg-rose-50 text-[10px] font-extrabold text-rose-600 shrink-0">Hapus</button>
+                    </div>`;
+            }).join('');
+    }
+
+    // Daftar admin
+    const adminEl = document.getElementById('dash-admin-list');
+    if (adminEl) {
+        const emails = state.adminEmails.length > 0 ? state.adminEmails : [ADMIN_EMAIL.toLowerCase()];
+        const primary = ADMIN_EMAIL.toLowerCase();
+
+        adminEl.innerHTML = emails.map(email => `
+            <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50">
+                <span class="min-w-0 flex-1 text-xs font-bold text-slate-700 truncate">${escapeHtml(email)}</span>
+                ${email === primary
+                    ? '<span class="text-[10px] font-extrabold text-slate-400 shrink-0">utama</span>'
+                    : `<button type="button" onclick="removeAdminEmail('${escapeHtml(email)}')" class="px-2 py-1 rounded-lg bg-rose-50 text-[10px] font-extrabold text-rose-600 shrink-0">Hapus</button>`}
+            </div>`).join('');
+    }
+
+    lucide.createIcons();
+}
+
 function renderAll() {
+    const navDashboard = document.getElementById('nav-dashboard');
+    if (navDashboard) navDashboard.classList.toggle('hidden', !state.user);
+
     renderAdminControls();
     renderHomeAdminSummary();
     renderCountryTabs();
     renderBatches();
     renderAdminInvoices();
     renderMarketplace();
+    renderDashboard();
     lucide.createIcons();
 }
 
@@ -1276,7 +1437,10 @@ function setAdminInvoiceFilter(filter) {
 function getFilteredAdminInvoices() {
     const query = (document.getElementById('admin-invoice-search')?.value || '').toLowerCase().trim();
     return state.invoices.filter(inv => {
-        const matchStatus = state.adminInvoiceFilter === 'ALL' || inv.status === state.adminInvoiceFilter;
+        const matchStatus = state.adminInvoiceFilter === 'ALL'
+            || (state.adminInvoiceFilter === 'BELUM_BUKTI'
+                ? (!inv.proof_url && inv.status !== 'Lunas')
+                : inv.status === state.adminInvoiceFilter);
         const matchSearch = !query ||
             inv.invoice_code.toLowerCase().includes(query) ||
             (inv.customer_name && inv.customer_name.toLowerCase().includes(query)) ||
@@ -1373,6 +1537,10 @@ function renderAdminInvoices() {
                     </div>
 
                     ${inv.proof_note ? `<div class="text-[11px] text-slate-500 italic">Catatan pengirim: "${escapeHtml(inv.proof_note)}"</div>` : ''}
+                    ${(inv.paid_at_server || inv.paid_at) ? `<div class="text-[11px] text-tosca-600 font-bold flex items-center gap-1">
+                        <i data-lucide="clock" class="w-3 h-3"></i>
+                        Dibayar: ${escapeHtml(inv.paid_at_server ? formatTimestampOrRaw(inv.paid_at_server) : inv.paid_at)}
+                    </div>` : ''}
                 </div>
 
                 <div class="pt-3 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
@@ -1402,6 +1570,161 @@ function renderAdminInvoices() {
     }).join('');
 
     lucide.createIcons();
+}
+
+// ==================== VOUCHER (ADMIN) ====================
+function openVoucherModal() {
+    if (!state.user) return;
+
+    document.getElementById('voucher-code-input').value = '';
+    document.getElementById('voucher-kind-input').value = 'amount';
+    document.getElementById('voucher-value-input').value = '';
+    document.getElementById('voucher-min-input').value = '0';
+    document.getElementById('voucher-max-input').value = '';
+
+    openModal('voucher-modal');
+}
+
+async function handleSaveVoucher(e) {
+    e.preventDefault();
+    if (!state.user || !sb) return;
+
+    const code = document.getElementById('voucher-code-input').value.trim().toUpperCase();
+    if (!code) {
+        showToast('Kode voucher wajib diisi.', 'error');
+        return;
+    }
+
+    const saveBtn = document.getElementById('voucher-save-btn');
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Menyimpan...';
+
+    try {
+        const maxUsesRaw = document.getElementById('voucher-max-input').value;
+        const payload = {
+            code,
+            kind: document.getElementById('voucher-kind-input').value,
+            value: Math.max(0, Number(document.getElementById('voucher-value-input').value) || 0),
+            min_total: Math.max(0, Number(document.getElementById('voucher-min-input').value) || 0),
+            max_uses: maxUsesRaw === '' ? null : Math.max(1, Math.floor(Number(maxUsesRaw) || 1)),
+            is_active: true
+        };
+
+        const { error } = await sb.from('vouchers').upsert(payload);
+        if (error) throw error;
+
+        closeModal('voucher-modal');
+        await fetchAllData();
+        showToast('Voucher disimpan!');
+    } catch (err) {
+        console.error('Simpan voucher error:', err);
+        showToast(err?.message || 'Gagal menyimpan voucher.', 'error');
+    } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Simpan';
+    }
+}
+
+async function toggleVoucherActive(code) {
+    if (!state.user || !sb) return;
+
+    const voucher = (state.vouchers || []).find(v => v.code === code);
+    if (!voucher) return;
+
+    const { error } = await sb.from('vouchers').update({ is_active: !voucher.is_active }).eq('code', code);
+    if (error) {
+        showToast('Gagal mengubah status voucher.', 'error');
+        return;
+    }
+
+    await fetchAllData();
+    showToast(voucher.is_active ? 'Voucher dimatikan.' : 'Voucher diaktifkan.');
+}
+
+// ==================== ADMIN LAINNYA ====================
+async function addAdminEmail() {
+    if (!state.user || !sb) return;
+
+    const input = document.getElementById('dash-admin-email');
+    const email = (input?.value || '').trim().toLowerCase();
+
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+        showToast('Format email tidak valid.', 'error');
+        return;
+    }
+
+    const { error } = await sb.from('admins').insert([{ email }]);
+    if (error) {
+        showToast(error.message?.toLowerCase().includes('duplicate') ? 'Email itu sudah menjadi admin.' : 'Gagal menambah admin.', 'error');
+        return;
+    }
+
+    if (input) input.value = '';
+    await fetchAllData();
+    showToast('Admin ditambahkan.');
+}
+
+async function removeAdminEmail(email) {
+    if (!state.user || !sb) return;
+
+    if (String(email).toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+        showToast('Admin utama tidak bisa dihapus.', 'error');
+        return;
+    }
+
+    const { error } = await sb.from('admins').delete().eq('email', email);
+    if (error) {
+        showToast('Gagal menghapus admin.', 'error');
+        return;
+    }
+
+    await fetchAllData();
+    showToast('Admin dihapus.');
+}
+
+// ==================== EXPORT PRODUK ====================
+function exportProductsToExcel() {
+    if (!state.user) return;
+
+    if (state.products.length === 0) {
+        showToast('Belum ada produk untuk diexport.', 'error');
+        return;
+    }
+
+    const rows = state.products.map(p => ({
+        'Nama Produk': p.name || '',
+        'Kategori': p.category || '',
+        'Harga': Number(p.price) || 0,
+        'Stok': Number(p.stock) || 0,
+        'Terjual': Number(p.sold_count) || 0,
+        'Status': p.is_active === false ? 'Nonaktif' : (p.is_sold_out ? 'Sold Out' : 'Tersedia'),
+        'Stok Ditampilkan': p.show_stock === false ? 'Tidak' : 'Ya',
+        'Dibuat': formatTimestampOrRaw(p.created_at)
+    }));
+
+    const fileName = `PICIQUW-Produk-${new Date().toISOString().slice(0, 10)}`;
+
+    if (typeof window.XLSX === 'undefined') {
+        const headers = Object.keys(rows[0]);
+        const escapeCell = (value) => `"${String(value).replace(/"/g, '""')}"`;
+        const csv = [headers.join(','), ...rows.map(row => headers.map(header => escapeCell(row[header])).join(','))].join('\n');
+        const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = `${fileName}.csv`;
+        link.click();
+        URL.revokeObjectURL(link.href);
+        showToast('Library Excel belum siap, diunduh sebagai CSV.');
+        return;
+    }
+
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [{ wch: 38 }, { wch: 16 }, { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 12 }, { wch: 16 }, { wch: 22 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Produk');
+    XLSX.writeFile(wb, `${fileName}.xlsx`);
+    showToast('Daftar produk berhasil diexport.');
 }
 
 // ==================== EXPORT EXCEL (.XLSX) & CSV (.CSV) ====================
@@ -2083,8 +2406,16 @@ document.getElementById('confirm-delete-btn').addEventListener('click', async ()
     deleteTarget = { type: null, id: null };
     closeModal('delete-modal');
 
-    const tableMap = { invoice: 'invoices', product: 'products', market_section: 'market_sections' };
-    const table = tableMap[type] || 'batches';
+    // Primary key tiap tabel berbeda (voucher memakai kode, bukan uuid).
+    const tableMap = {
+        invoice: { table: 'invoices', pk: 'id' },
+        product: { table: 'products', pk: 'id' },
+        market_section: { table: 'market_sections', pk: 'id' },
+        voucher: { table: 'vouchers', pk: 'code' },
+        batch: { table: 'batches', pk: 'id' }
+    };
+    const target = tableMap[type] || tableMap.batch;
+    const table = target.table;
 
     // Foto produk harus ikut dihapus dari storage, bukan hanya barisnya dari tabel.
     let storageUrls = [];
@@ -2093,7 +2424,7 @@ document.getElementById('confirm-delete-btn').addEventListener('click', async ()
         storageUrls = [productRow?.image_url];
     }
 
-    const { error } = await sb.from(table).delete().eq('id', id);
+    const { error } = await sb.from(table).delete().eq(target.pk, id);
 
     if (!error && storageUrls.length > 0) {
         await deleteStorageUrls(storageUrls);
