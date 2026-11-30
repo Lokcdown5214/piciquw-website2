@@ -4,6 +4,11 @@ const SUPABASE_ANON_KEY = "sb_publishable_K4zkLYLPzIrilJbc0UjqUg_s02vKbvG";
 const STORAGE_BUCKET = "piciquw-uploads";
 const ADMIN_EMAIL = "jcehyungf@gmail.com";
 
+// Domain publik situs, TANPA garis miring di akhir. Dipakai untuk og:image absolut
+// (preview link di WhatsApp/LINE) dan untuk membuat sitemap.xml.
+// Kosongkan kalau domainnya belum ada — situs tetap jalan normal.
+const SITE_URL = "";
+
 // Konfigurasi Denda Keterlambatan
 const GRACE_PERIOD_DAYS = 3;
 const LATE_FEE_PER_DAY = 2000;

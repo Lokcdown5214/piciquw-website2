@@ -16,6 +16,8 @@ let state = {
     selectedProofFile: null,
     productImageFile: null,
     checkoutProductId: null,
+    checkoutMode: 'single',
+    cart: loadCart(),
     marketCategory: 'ALL',
     marketSections: [],
     marketSectionItems: [],
@@ -41,11 +43,54 @@ function isAuthorizedAdmin(user) {
     return Boolean(user && user.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase());
 }
 
+// og:image / og:url / canonical harus absolut supaya preview link di WhatsApp,
+// LINE, X, dan Facebook menampilkan gambar. Diisi dari SITE_URL di js/config.js.
+function applySiteMetadata() {
+    const base = String(typeof SITE_URL === 'string' ? SITE_URL : '').trim().replace(/\/+$/, '');
+    if (!base) return;
+
+    const absolute = (value) => {
+        const text = String(value || '').trim();
+        if (!text) return '';
+        if (/^https?:\/\//i.test(text)) return text;
+        return `${base}/${text.replace(/^\.?\//, '')}`;
+    };
+
+    // Tag yang belum ada di HTML dibuat di sini, jadi index.html tidak perlu
+    // menyimpan URL relatif yang salah saat domainnya belum diisi.
+    const ensureMeta = (attribute, key) => {
+        let el = document.querySelector(`meta[${attribute}="${key}"]`);
+        if (!el) {
+            el = document.createElement('meta');
+            el.setAttribute(attribute, key);
+            document.head.appendChild(el);
+        }
+        return el;
+    };
+
+    [['property', 'og:image'], ['name', 'twitter:image']].forEach(([attribute, key]) => {
+        const el = ensureMeta(attribute, key);
+        el.setAttribute('content', absolute(el.getAttribute('content')) || `${base}/assets/logo-piciquw-800.jpg`);
+    });
+
+    ensureMeta('property', 'og:url').setAttribute('content', `${base}/`);
+
+    let canonical = document.querySelector('link[rel="canonical"]');
+    if (!canonical) {
+        canonical = document.createElement('link');
+        canonical.rel = 'canonical';
+        document.head.appendChild(canonical);
+    }
+    canonical.href = `${base}/`;
+}
+
 async function initApp() {
     document.getElementById('year').textContent = new Date().getFullYear();
     renderQnaSection();
     renderSocialContacts();
     lucide.createIcons();
+
+    applySiteMetadata();
 
     sb = window.supabase.createClient(normalizeSupabaseUrl(SUPABASE_URL), SUPABASE_ANON_KEY);
     await syncServerTime();
@@ -194,6 +239,18 @@ async function fetchAllData() {
     }
 }
 
+// Satu event realtime sering datang beruntun (mis. admin menyimpan 10 produk).
+// Tanpa debounce, tiap event memicu fetch penuh ke database.
+function debounce(fn, wait) {
+    let timer = null;
+    return (...args) => {
+        clearTimeout(timer);
+        timer = setTimeout(() => fn(...args), wait);
+    };
+}
+
+const scheduleFetchAllData = debounce(() => fetchAllData(), 600);
+
 function setupRealtimeSubscriptions() {
     if (!sb) {
         setSyncStatus('offline');
@@ -201,10 +258,13 @@ function setupRealtimeSubscriptions() {
     }
     setSyncStatus('connecting');
     sb.channel('piciquw-all-realtime')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'batches' }, () => fetchAllData())
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'country_settings' }, () => fetchAllData())
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => fetchAllData())
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_settings' }, () => fetchAllData())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'batches' }, () => scheduleFetchAllData())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'country_settings' }, () => scheduleFetchAllData())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => scheduleFetchAllData())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_settings' }, () => scheduleFetchAllData())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => scheduleFetchAllData())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'market_sections' }, () => scheduleFetchAllData())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'market_section_products' }, () => scheduleFetchAllData())
         .subscribe((status) => {
             if (status === 'SUBSCRIBED') setSyncStatus('live');
             else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') setSyncStatus('offline');
@@ -1056,6 +1116,18 @@ function getStoragePathFromPublicUrl(url) {
     if (index === -1) return null;
     const path = safe.slice(index + marker.length).split('?')[0];
     return path ? decodeURIComponent(path) : null;
+}
+
+// Menghapus file di bucket berdasarkan URL publiknya. Dipakai saat foto produk
+// diganti atau produknya dihapus, supaya file lama tidak menumpuk selamanya.
+async function deleteStorageUrls(urls) {
+    if (!sb) return;
+
+    const paths = [...new Set((urls || []).map(getStoragePathFromPublicUrl).filter(Boolean))];
+    if (paths.length === 0) return;
+
+    const { error } = await sb.storage.from(STORAGE_BUCKET).remove(paths);
+    if (error) console.warn('Gagal menghapus file storage lama:', error.message);
 }
 
 async function compressImageToBlob(file, maxWidth = 1000, quality = 0.8) {
@@ -2003,7 +2075,23 @@ document.getElementById('confirm-delete-btn').addEventListener('click', async ()
 
     const tableMap = { invoice: 'invoices', product: 'products', market_section: 'market_sections' };
     const table = tableMap[type] || 'batches';
+
+    // Foto produk harus ikut dihapus dari storage, bukan hanya barisnya dari tabel.
+    let storageUrls = [];
+    if (type === 'product') {
+        const { data: productRow } = await sb.from('products').select('image_url').eq('id', id).maybeSingle();
+        storageUrls = [productRow?.image_url];
+    }
+
     const { error } = await sb.from(table).delete().eq('id', id);
+
+    if (!error && storageUrls.length > 0) {
+        await deleteStorageUrls(storageUrls);
+    }
+    if (!error && type === 'product') {
+        state.cart = state.cart.filter(item => item.product_id !== id);
+        saveCart();
+    }
     if (error) {
         showToast('Gagal menghapus data.', 'error');
     } else {
@@ -2523,6 +2611,7 @@ function renderMarketplace() {
 
     adminPanel.classList.toggle('hidden', !state.user);
     renderMarketCategories();
+    renderCartBadge();
 
     const products = getVisibleProducts();
     emptyState.classList.toggle('hidden', products.length > 0);
@@ -2573,10 +2662,16 @@ function renderMarketplace() {
                     <button type="button" onclick="toggleProductActive('${product.id}')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-extrabold transition">${nonaktif ? 'Aktifkan' : 'Sembunyikan'}</button>
                     <button type="button" data-delete-type="product" data-delete-id="${escapeHtml(product.id)}" data-delete-label="${escapeHtml(product.name)}" class="px-2.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 text-[11px] font-extrabold transition">Hapus</button>
                 </div>`
-            : `<button type="button" onclick="openCheckoutModal('${product.id}')" ${soldOut ? 'disabled' : ''} class="w-full sm:w-auto px-4 py-2.5 rounded-2xl ${soldOut ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white shadow-sm'} text-xs font-extrabold flex items-center justify-center gap-1.5 transition">
-                    <i data-lucide="${soldOut ? 'ban' : 'shopping-bag'}" class="w-3.5 h-3.5"></i>
-                    <span>${soldOut ? 'Sold Out' : 'Beli Sekarang'}</span>
-                </button>`;
+            : `<div class="flex items-center gap-2 w-full sm:w-auto">
+                    <button type="button" onclick="addToCart('${product.id}')" ${soldOut ? 'disabled' : ''} class="flex-1 sm:flex-none px-3 py-2.5 rounded-2xl ${soldOut ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-white border-2 border-orange-200 hover:bg-orange-50 text-orange-700'} text-xs font-extrabold flex items-center justify-center gap-1.5 transition">
+                        <i data-lucide="shopping-cart" class="w-3.5 h-3.5"></i>
+                        <span>Keranjang</span>
+                    </button>
+                    <button type="button" onclick="openCheckoutModal('${product.id}')" ${soldOut ? 'disabled' : ''} class="flex-1 sm:flex-none px-3.5 py-2.5 rounded-2xl ${soldOut ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white shadow-sm'} text-xs font-extrabold flex items-center justify-center gap-1.5 transition">
+                        <i data-lucide="${soldOut ? 'ban' : 'shopping-bag'}" class="w-3.5 h-3.5"></i>
+                        <span>${soldOut ? 'Sold Out' : 'Beli'}</span>
+                    </button>
+                </div>`;
 
         return `
             <article class="clean-card rounded-3xl overflow-hidden flex flex-col ${nonaktif ? 'opacity-70 border-dashed' : ''}">
@@ -2654,6 +2749,8 @@ async function handleSaveProduct(e) {
     saveBtn.disabled = true;
     saveBtn.textContent = 'Menyimpan...';
 
+    const existingProduct = id ? state.products.find(p => p.id === id) : null;
+
     try {
         let imageUrl = document.getElementById('product-image-url-input').value.trim();
 
@@ -2687,6 +2784,11 @@ async function handleSaveProduct(e) {
             : await sb.from('products').insert([payload]);
 
         if (error) throw error;
+
+        // Foto lama di storage ikut dibersihkan kalau sudah tidak dipakai lagi.
+        if (existingProduct && existingProduct.image_url && existingProduct.image_url !== imageUrl) {
+            await deleteStorageUrls([existingProduct.image_url]);
+        }
 
         state.productImageFile = null;
         closeModal('product-modal');
@@ -2738,6 +2840,198 @@ async function toggleProductSoldOut(id) {
     showToast(product.is_sold_out ? 'Produk kembali tersedia.' : 'Produk ditandai sold out.');
 }
 
+// ==================== KERANJANG ====================
+const CART_STORAGE_KEY = 'piciquw_cart';
+
+function loadCart() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CART_STORAGE_KEY) || '[]');
+        if (!Array.isArray(raw)) return [];
+        return raw
+            .filter(item => item && typeof item.product_id === 'string')
+            .map(item => ({ product_id: item.product_id, qty: Math.min(10, Math.max(1, Math.floor(Number(item.qty) || 1))) }))
+            .slice(0, 10);
+    } catch (_) {
+        return [];
+    }
+}
+
+function saveCart() {
+    try {
+        localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(state.cart));
+    } catch (_) {
+        // Mode privat / storage penuh: keranjang tetap jalan di memori.
+    }
+    renderCartBadge();
+}
+
+// Hanya produk yang masih ada & aktif yang dihitung (produk terhapus tidak bikin error).
+function getCartRows() {
+    return state.cart
+        .map(item => ({ ...item, product: state.products.find(p => p.id === item.product_id) }))
+        .filter(row => row.product && row.product.is_active !== false);
+}
+
+function pruneCart() {
+    const rows = getCartRows();
+    if (rows.length !== state.cart.length) {
+        state.cart = rows.map(row => ({ product_id: row.product_id, qty: row.qty }));
+        saveCart();
+    }
+}
+
+function getCartTotal() {
+    return getCartRows().reduce((sum, row) => sum + Number(row.product.price) * row.qty, 0);
+}
+
+function addToCart(productId) {
+    if (state.user) return;
+
+    const product = state.products.find(p => p.id === productId);
+    if (!product) return;
+
+    if (product.is_sold_out || (Number(product.stock) || 0) <= 0) {
+        showToast('Produk ini sedang sold out.', 'error');
+        return;
+    }
+
+    const maxQty = Math.min(10, Math.max(1, Number(product.stock) || 1));
+    const existing = state.cart.find(item => item.product_id === productId);
+
+    if (existing) {
+        if (existing.qty >= maxQty) {
+            showToast(`Jumlah di keranjang sudah mencapai batas stok (${maxQty}).`, 'error');
+            return;
+        }
+        existing.qty += 1;
+    } else {
+        if (state.cart.length >= 10) {
+            showToast('Keranjang maksimal 10 produk per pesanan.', 'error');
+            return;
+        }
+        state.cart.push({ product_id: productId, qty: 1 });
+    }
+
+    saveCart();
+    showToast('Ditambahkan ke keranjang 🛒');
+}
+
+function changeCartQty(productId, delta) {
+    const row = state.cart.find(item => item.product_id === productId);
+    if (!row) return;
+
+    const product = state.products.find(p => p.id === productId);
+    const maxQty = Math.min(10, Math.max(1, Number(product?.stock) || 1));
+    row.qty = Math.min(maxQty, Math.max(1, row.qty + delta));
+
+    saveCart();
+    renderCartModal();
+}
+
+function removeFromCart(productId) {
+    state.cart = state.cart.filter(item => item.product_id !== productId);
+    saveCart();
+    renderCartModal();
+}
+
+function renderCartBadge() {
+    const badge = document.getElementById('market-cart-count');
+    if (!badge) return;
+    const count = state.cart.reduce((sum, item) => sum + item.qty, 0);
+    badge.textContent = String(count);
+    badge.classList.toggle('hidden', count === 0 || Boolean(state.user));
+    badge.classList.toggle('flex', count > 0 && !state.user);
+}
+
+function openCartModal() {
+    if (state.user) {
+        showToast('Keranjang hanya untuk customer.', 'error');
+        return;
+    }
+    pruneCart();
+    renderCartModal();
+    openModal('cart-modal');
+}
+
+function renderCartModal() {
+    const itemsEl = document.getElementById('cart-items');
+    const emptyEl = document.getElementById('cart-empty');
+    const totalEl = document.getElementById('cart-total');
+    const checkoutBtn = document.getElementById('cart-checkout-btn');
+    if (!itemsEl || !emptyEl || !totalEl) return;
+
+    const rows = getCartRows();
+
+    emptyEl.classList.toggle('hidden', rows.length > 0);
+    itemsEl.classList.toggle('hidden', rows.length === 0);
+
+    itemsEl.innerHTML = rows.map(({ product, qty }) => {
+        const maxQty = Math.min(10, Math.max(1, Number(product.stock) || 1));
+        const image = safeHttpUrl(product.image_url);
+
+        return `
+            <div class="flex items-center gap-2.5 p-2 rounded-2xl bg-white border border-slate-200">
+                ${image
+                    ? `<img src="${escapeHtml(image)}" alt="" class="w-12 h-12 rounded-xl object-cover bg-slate-100 shrink-0">`
+                    : '<div class="w-12 h-12 rounded-xl bg-slate-100 shrink-0"></div>'}
+                <div class="min-w-0 flex-1">
+                    <p class="text-[11px] font-bold text-slate-800 truncate">${escapeHtml(product.name)}</p>
+                    <p class="text-[11px] font-extrabold text-orange-600">${formatRupiah(product.price)}</p>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" onclick="changeCartQty('${product.id}', -1)" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-black">−</button>
+                    <span class="w-6 text-center text-xs font-extrabold text-slate-700">${qty}</span>
+                    <button type="button" onclick="changeCartQty('${product.id}', 1)" ${qty >= maxQty ? 'disabled' : ''} class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-black disabled:opacity-30">+</button>
+                </div>
+                <button type="button" onclick="removeFromCart('${product.id}')" class="w-6 h-6 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-black shrink-0">✕</button>
+            </div>`;
+    }).join('');
+
+    totalEl.textContent = formatRupiah(getCartTotal());
+    if (checkoutBtn) checkoutBtn.disabled = rows.length === 0;
+    lucide.createIcons();
+}
+
+function startCartCheckout() {
+    pruneCart();
+
+    if (getCartRows().length === 0) {
+        showToast('Keranjangmu masih kosong.', 'error');
+        return;
+    }
+
+    state.checkoutMode = 'cart';
+    state.checkoutProductId = null;
+    closeModal('cart-modal');
+    prepareCheckoutModal();
+    openModal('market-checkout-modal');
+}
+
+// Menyesuaikan isi modal checkout untuk mode satuan (Beli) atau keranjang.
+function prepareCheckoutModal() {
+    const isCart = state.checkoutMode === 'cart';
+
+    const singleEl = document.getElementById('checkout-single');
+    const qtyWrapEl = document.getElementById('checkout-qty-wrap');
+    const itemsEl = document.getElementById('checkout-items');
+
+    if (singleEl) singleEl.classList.toggle('hidden', isCart);
+    if (qtyWrapEl) qtyWrapEl.classList.toggle('hidden', isCart);
+
+    if (itemsEl) {
+        itemsEl.classList.toggle('hidden', !isCart);
+        itemsEl.innerHTML = isCart
+            ? getCartRows().map(({ product, qty }) => `
+                <div class="flex items-center justify-between gap-2 text-[11px]">
+                    <span class="min-w-0 flex-1 text-slate-700 font-bold truncate">${escapeHtml(product.name)} <span class="text-slate-400">×${qty}</span></span>
+                    <span class="font-extrabold text-slate-800 shrink-0">${formatRupiah(Number(product.price) * qty)}</span>
+                </div>`).join('')
+            : '';
+    }
+
+    updateCheckoutTotal();
+}
+
 function openCheckoutModal(productId) {
     const product = state.products.find(p => p.id === productId);
     if (!product) return;
@@ -2749,6 +3043,7 @@ function openCheckoutModal(productId) {
     }
 
     state.checkoutProductId = productId;
+    state.checkoutMode = 'single';
 
     const image = safeHttpUrl(product.image_url);
     const imageEl = document.getElementById('checkout-image');
@@ -2771,11 +3066,19 @@ function openCheckoutModal(productId) {
     const qtyInput = document.getElementById('checkout-qty');
     qtyInput.max = String(Math.max(1, Number(product.stock) || 1));
     qtyInput.value = '1';
-    updateCheckoutTotal();
+    prepareCheckoutModal();
     openModal('market-checkout-modal');
 }
 
 function updateCheckoutTotal() {
+    const totalEl = document.getElementById('checkout-total');
+    if (!totalEl) return;
+
+    if (state.checkoutMode === 'cart') {
+        totalEl.textContent = formatRupiah(getCartTotal());
+        return;
+    }
+
     const product = state.products.find(p => p.id === state.checkoutProductId);
     if (!product) return;
 
@@ -2783,26 +3086,43 @@ function updateCheckoutTotal() {
     const rawQty = Number(document.getElementById('checkout-qty').value) || 1;
     const qty = Math.min(Math.max(1, Math.floor(rawQty)), maxQty);
 
-    const totalEl = document.getElementById('checkout-total');
-    if (totalEl) totalEl.textContent = formatRupiah(Number(product.price) * qty);
+    totalEl.textContent = formatRupiah(Number(product.price) * qty);
 }
 
 async function handleMarketOrder(e) {
     e.preventDefault();
+    if (!sb) return;
+
+    const isCart = state.checkoutMode === 'cart';
     const product = state.products.find(p => p.id === state.checkoutProductId);
-    if (!product || !sb) return;
+
+    let items = [];
+    if (isCart) {
+        items = getCartRows().map(row => ({ product_id: row.product_id, qty: row.qty }));
+    } else if (product) {
+        const qtyInput = document.getElementById('checkout-qty');
+        const maxQty = Math.max(1, Number(product.stock) || 1);
+        const qty = Math.min(Math.max(1, Math.floor(Number(qtyInput.value) || 1)), maxQty);
+        items = [{ product_id: product.id, qty }];
+    }
+
+    if (items.length === 0) {
+        showToast('Tidak ada produk untuk dipesan.', 'error');
+        return;
+    }
+
+    if (items.length > 10) {
+        showToast('Maksimal 10 produk per pesanan.', 'error');
+        return;
+    }
 
     const submitBtn = document.getElementById('checkout-submit-btn');
-    const qtyInput = document.getElementById('checkout-qty');
-    const maxQty = Math.max(1, Number(product.stock) || 1);
-    const qty = Math.min(Math.max(1, Math.floor(Number(qtyInput.value) || 1)), maxQty);
-
     submitBtn.disabled = true;
     submitBtn.textContent = 'Memproses...';
 
     try {
         const { data, error } = await sb.rpc('create_marketplace_order', {
-            p_items: [{ product_id: product.id, qty }],
+            p_items: items,
             p_customer_name: document.getElementById('checkout-name-input').value.trim(),
             p_contact: document.getElementById('checkout-contact-input').value.trim(),
             p_note: document.getElementById('checkout-note-input').value.trim()
@@ -2812,6 +3132,13 @@ async function handleMarketOrder(e) {
         const invoiceCode = Array.isArray(data) ? data[0] : data;
         closeModal('market-checkout-modal');
         document.getElementById('market-checkout-modal').querySelector('form').reset();
+
+        if (isCart) {
+            state.cart = [];
+            saveCart();
+        }
+        state.checkoutMode = 'single';
+        state.checkoutProductId = null;
 
         await fetchAllData();
         showToast(`Pesanan dibuat! Kode tagihanmu: ${invoiceCode}`);

@@ -6,7 +6,8 @@
   "scripts": {
     "build:css": "tailwindcss -i ./css/tailwind.src.css -o ./css/tailwind.css --minify",
     "watch:css": "tailwindcss -i ./css/tailwind.src.css -o ./css/tailwind.css --watch",
-    "backup": "bun run scripts/backup.js"
+    "backup": "bun run scripts/backup.js",
+    "sitemap": "bun run scripts/gen-sitemap.js"
   },
   "devDependencies": {
     "tailwindcss": "3.4.17"
