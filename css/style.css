@@ -1,0 +1,49 @@
+html, body {
+    max-width: 100%;
+    overflow-x: hidden;
+}
+body {
+    background-color: #FAF6FF;
+    background-image: 
+        radial-gradient(rgba(184, 137, 248, 0.34) 5px, transparent 5.5px),
+        radial-gradient(rgba(66, 206, 176, 0.36) 6px, transparent 6.5px),
+        radial-gradient(rgba(209, 176, 255, 0.25) 3px, transparent 3.5px),
+        linear-gradient(135deg, #FAF6FF 0%, #F2FBF8 50%, #F7F0FF 100%);
+    background-size: 64px 64px, 64px 64px, 32px 32px, 100% 100%;
+    background-position: 0 0, 32px 32px, 16px 16px, 0 0;
+    background-attachment: fixed;
+    line-height: 1.7;
+    letter-spacing: 0.012em;
+}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #FAF6FF; }
+::-webkit-scrollbar-thumb { background: #D1B0FF; border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: #9F67EC; }
+.clean-card {
+    background: rgba(255, 255, 255, 0.94);
+    border: 2px solid rgba(229, 209, 255, 0.85);
+    box-shadow: 0 12px 32px -8px rgba(159, 103, 236, 0.10), 0 4px 12px -2px rgba(33, 179, 149, 0.06);
+}
+@keyframes floatSlow {
+    0%, 100% { transform: translateY(0px) rotate(0deg); }
+    50% { transform: translateY(-10px) rotate(3deg); }
+}
+@keyframes floatReverse {
+    0%, 100% { transform: translateY(0px) rotate(0deg); }
+    50% { transform: translateY(10px) rotate(-3deg); }
+}
+.animate-float { animation: floatSlow 5s ease-in-out infinite; }
+.animate-float-reverse { animation: floatReverse 6s ease-in-out infinite; }
+
+/* ===== Logo & watermark ===== */
+/* Selama gambar logo sedang dicoba ulang, sembunyikan ikon "gambar rusak" bawaan browser */
+img[data-logo-state] { visibility: hidden; }
+/* Huruf "P" hanya muncul kalau logo benar-benar gagal dimuat setelah semua percobaan */
+.logo-fallback {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+}
+img[data-logo-state="failed"] + .logo-fallback { display: flex; }

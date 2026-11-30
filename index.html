@@ -1,0 +1,1559 @@
+<!DOCTYPE html>
+<html lang="id" class="overflow-x-hidden scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PICIQUW — Homepage, Batch Tracker & Cek Tagihan</title>
+    <!-- Favicon -->
+    <link rel="icon" type="image/jpeg" href="assets/logo-piciquw-256.jpg">
+    <!-- Unduh logo & watermark sedini mungkin (sebelum halaman selesai dibaca) -->
+    <link rel="preload" as="image" href="assets/logo-piciquw-256.jpg">
+    <link rel="preload" as="image" href="assets/logo-piciquw-800.jpg">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <!-- Google Fonts: Nunito & Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@1.81.0"></script>
+    <!-- Supabase JS Client -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
+    <!-- SheetJS (Export Excel .xlsx) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+    <!-- Konfigurasi Tailwind & pengaturan aplikasi (dimuat di head agar siap sebelum halaman tampil) -->
+    <script src="js/tailwind-config.js"></script>
+    <script src="js/config.js?v=4"></script>
+    <script src="js/logo.js?v=2"></script>
+    <!-- Stylesheet -->
+    <link rel="stylesheet" href="css/style.css?v=2">
+</head>
+<body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
+
+    <!-- Decorative Background Layer + Center Logo Watermark -->
+    <div aria-hidden="true" class="fixed inset-0 pointer-events-none overflow-hidden z-0 select-none">
+        <!-- Soft Pastel Glows -->
+        <div class="absolute -top-24 -left-24 w-80 sm:w-96 h-80 sm:h-96 rounded-full bg-lilac-300/25 blur-3xl"></div>
+        <div class="absolute top-1/3 -right-24 w-80 sm:w-96 h-80 sm:h-96 rounded-full bg-tosca-300/25 blur-3xl"></div>
+        <div class="absolute -bottom-24 left-1/4 w-80 sm:w-96 h-80 sm:h-96 rounded-full bg-lilac-200/30 blur-3xl"></div>
+
+        <!-- Center PICIQUW Logo Watermark -->
+        <div class="absolute inset-0 flex items-center justify-center">
+            <img
+                src="assets/logo-piciquw-800.jpg"
+                alt=""
+                width="800" height="800"
+                data-logo
+                onload="handleLogoLoaded(this)"
+                onerror="handleLogoFallback(this)"
+                class="w-[340px] h-[340px] sm:w-[500px] sm:h-[500px] lg:w-[600px] lg:h-[600px] object-cover rounded-full opacity-[0.20] mix-blend-multiply"
+                style="-webkit-mask-image: radial-gradient(circle, rgba(0,0,0,1) 44%, rgba(0,0,0,0) 72%); mask-image: radial-gradient(circle, rgba(0,0,0,1) 44%, rgba(0,0,0,0) 72%);"
+            >
+        </div>
+
+        <svg class="w-16 h-16 sm:w-28 sm:h-28 absolute top-24 sm:top-8 left-2 sm:left-8 opacity-65 animate-float" viewBox="0 0 120 120" fill="none">
+            <rect x="20" y="38" width="80" height="64" rx="16" fill="#F3E8FF" stroke="#9F67EC" stroke-width="4"/>
+            <path d="M20 56H100" stroke="#9F67EC" stroke-width="4"/>
+            <rect x="52" y="38" width="16" height="64" fill="#AEF2E1" stroke="#21B395" stroke-width="3"/>
+            <path d="M60 38C50 22 34 24 38 36C40 41 53 39 60 38Z" fill="#76E4CA" stroke="#21B395" stroke-width="3"/>
+            <path d="M60 38C70 22 86 24 82 36C80 41 67 39 60 38Z" fill="#76E4CA" stroke="#21B395" stroke-width="3"/>
+            <circle cx="42" cy="76" r="3" fill="#6D35B8"/>
+            <circle cx="78" cy="76" r="3" fill="#6D35B8"/>
+            <path d="M55 80Q60 85 65 80" stroke="#6D35B8" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+
+        <svg class="w-20 h-20 sm:w-32 sm:h-32 absolute top-24 sm:top-10 right-2 sm:right-8 opacity-65 animate-float-reverse" viewBox="0 0 140 120" fill="none">
+            <path d="M16 92C40 96 68 82 88 58" stroke="#9F67EC" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="6 8"/>
+            <g transform="translate(74, 18) rotate(-18)">
+                <path d="M6 26L52 12L38 46L28 33L6 26Z" fill="#D7F9F0" stroke="#21B395" stroke-width="3.5" stroke-linejoin="round"/>
+                <path d="M52 12L28 33L28 45L36 37" fill="#E5D1FF" stroke="#9F67EC" stroke-width="3" stroke-linejoin="round"/>
+            </g>
+            <circle cx="32" cy="34" r="5" fill="#D1B0FF"/>
+            <circle cx="114" cy="78" r="6" fill="#76E4CA"/>
+        </svg>
+
+        <svg class="hidden xl:block w-24 h-24 absolute top-[46%] left-6 opacity-65 animate-float-reverse" viewBox="0 0 120 120" fill="none">
+            <path d="M28 44H92L98 98C99 103 95 108 90 108H30C25 108 21 103 22 98L28 44Z" fill="#D7F9F0" stroke="#21B395" stroke-width="4" stroke-linejoin="round"/>
+            <path d="M44 44V34C44 25.1634 51.1634 18 60 18C68.8366 18 76 25.1634 76 34V44" stroke="#9F67EC" stroke-width="4.5" stroke-linecap="round"/>
+            <path d="M60 66C56 60 47 62 47 69C47 76 60 84 60 84C60 84 73 76 73 69C73 62 64 60 60 66Z" fill="#B889F8"/>
+        </svg>
+
+        <svg class="hidden xl:block w-28 h-28 absolute top-[52%] right-6 opacity-65 animate-float" viewBox="0 0 130 110" fill="none">
+            <path d="M36 82H96C108 82 116 73 116 62C116 52 108 44 98 43C95 28 82 18 66 18C51 18 39 27 35 41C24 43 16 52 16 63C16 74 25 82 36 82Z" fill="#F3E8FF" stroke="#9F67EC" stroke-width="4" stroke-linejoin="round"/>
+            <circle cx="54" cy="56" r="3" fill="#6D35B8"/>
+            <circle cx="78" cy="56" r="3" fill="#6D35B8"/>
+            <path d="M62 62Q66 66 70 62" stroke="#6D35B8" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="28" cy="24" r="5" fill="#76E4CA"/>
+            <circle cx="108" cy="22" r="4" fill="#B889F8"/>
+        </svg>
+
+        <svg class="w-20 h-20 sm:w-24 sm:h-24 absolute bottom-16 left-3 sm:left-6 opacity-60 animate-float" viewBox="0 0 100 100" fill="none">
+            <path d="M40 16L45 33L62 38L45 43L40 60L35 43L18 38L35 33L40 16Z" fill="#AEF2E1" stroke="#21B395" stroke-width="3" stroke-linejoin="round"/>
+            <circle cx="72" cy="70" r="8" fill="#E5D1FF" stroke="#9F67EC" stroke-width="3"/>
+        </svg>
+
+        <svg class="w-20 h-20 sm:w-24 sm:h-24 absolute bottom-16 right-3 sm:right-6 opacity-60 animate-float-reverse" viewBox="0 0 100 100" fill="none">
+            <path d="M60 22L64 36L78 40L64 44L60 58L56 44L42 40L56 36L60 22Z" fill="#E5D1FF" stroke="#9F67EC" stroke-width="3" stroke-linejoin="round"/>
+            <circle cx="28" cy="68" r="9" fill="#D7F9F0" stroke="#21B395" stroke-width="3"/>
+        </svg>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-4 right-4 left-4 sm:left-auto sm:right-5 z-50 flex flex-col items-end gap-2.5 sm:max-w-xs pointer-events-none"></div>
+
+    <!-- Top Admin Status Banner -->
+    <div id="admin-banner" class="hidden bg-gradient-to-r from-lilac-600 via-lilac-500 to-tosca-500 text-white px-4 sm:px-5 py-3 shadow-md sticky top-0 z-40">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-sm">
+            <div class="flex items-center gap-2 font-bold tracking-wide text-xs sm:text-sm">
+                <span class="bg-white/20 p-1.5 rounded-xl shrink-0">
+                    <i data-lucide="shield-check" class="w-4 h-4"></i>
+                </span>
+                <span class="truncate">Admin Mode — <span id="admin-email-label">PICIQUW Owner</span></span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <button onclick="switchPage('billing')" class="px-3 py-1.5 rounded-full bg-white/20 hover:bg-white/30 transition text-[11px] sm:text-xs font-bold flex items-center gap-1">
+                    <i data-lucide="receipt" class="w-3.5 h-3.5"></i> Tagihan
+                </button>
+                <button onclick="openPaymentSettingsModal()" class="px-3 py-1.5 rounded-full bg-white/20 hover:bg-white/30 transition text-[11px] sm:text-xs font-bold flex items-center gap-1">
+                    <i data-lucide="qr-code" class="w-3.5 h-3.5"></i> QRIS
+                </button>
+                <button onclick="openSettingsModal()" class="px-3 py-1.5 rounded-full bg-white/20 hover:bg-white/30 transition text-[11px] sm:text-xs font-bold flex items-center gap-1">
+                    <i data-lucide="settings" class="w-3.5 h-3.5"></i> Negara
+                </button>
+                <button onclick="logoutAdmin()" class="px-3 py-1.5 rounded-full bg-white text-lilac-700 hover:bg-lilac-50 transition text-[11px] sm:text-xs font-extrabold flex items-center gap-1 shadow-sm">
+                    <i data-lucide="log-out" class="w-3.5 h-3.5"></i> Keluar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Navigation Bar -->
+    <header class="relative z-20 pt-4 sm:pt-5 px-4 sm:px-8">
+        <div class="max-w-7xl mx-auto bg-white/95 backdrop-blur-md border-2 border-lilac-100 rounded-3xl sm:rounded-full p-3 sm:px-7 sm:py-3 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
+            <button onclick="switchPage('home')" class="flex items-center justify-center sm:justify-start gap-2.5 group">
+                <span class="relative w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden border-2 border-lilac-200 bg-gradient-to-br from-lilac-200 to-tosca-200 text-lilac-700 flex items-center justify-center font-display font-black text-sm sm:text-base shadow-sm group-hover:scale-105 transition shrink-0">
+                    <img
+                        src="assets/logo-piciquw-256.jpg"
+                        alt="Logo PICIQUW"
+                        width="256" height="256"
+                        fetchpriority="high"
+                        data-logo
+                        onload="handleLogoLoaded(this)"
+                        onerror="handleLogoFallback(this)"
+                        class="w-full h-full object-cover scale-[1.55]"
+                    >
+                    <span class="logo-fallback" aria-hidden="true">P</span>
+                </span>
+                <span class="font-display font-black text-lg sm:text-xl tracking-wide bg-gradient-to-r from-lilac-600 to-tosca-500 bg-clip-text text-transparent">
+                    PICIQUW
+                </span>
+            </button>
+
+            <nav aria-label="Menu Utama" class="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+                <button onclick="switchPage('home')" data-nav="home" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-extrabold transition flex items-center gap-1 sm:gap-1.5 bg-lilac-500 text-white shadow-sm">
+                    <i data-lucide="home" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
+                    <span>Beranda</span>
+                </button>
+                <button onclick="switchPage('tracker')" data-nav="tracker" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-lilac-50">
+                    <i data-lucide="package-search" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
+                    <span>Batch Tracker</span>
+                </button>
+                <button onclick="switchPage('billing')" data-nav="billing" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-tosca-50">
+                    <i data-lucide="receipt" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
+                    <span>Cek Tagihan</span>
+                </button>
+                <button onclick="switchPage('help')" data-nav="help" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-lilac-50">
+                    <i data-lucide="help-circle" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
+                    <span>QnA &amp; Kontak</span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-16 sm:pb-20">
+
+        <!-- ==================== PAGE 1: HOMEPAGE (CLEAN WITHOUT QNA) ==================== -->
+        <section id="page-home" class="max-w-6xl mx-auto space-y-7 sm:space-y-10">
+            <!-- Hero Section -->
+            <div class="text-center max-w-2xl mx-auto pt-1 sm:pt-2">
+                <div class="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full bg-white border-2 border-lilac-200 text-[11px] sm:text-xs font-extrabold text-lilac-700 mb-3.5 sm:mb-4 shadow-sm tracking-wide max-w-full">
+                    <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-tosca-400 animate-ping shrink-0"></span>
+                    <span class="truncate">WELCOME TO PICIQUW CUSTOMER PORTAL ✨</span>
+                </div>
+                <h1 class="font-display text-4xl sm:text-6xl font-black tracking-wide bg-gradient-to-r from-lilac-600 via-purple-500 to-tosca-500 bg-clip-text text-transparent pb-1 sm:pb-2 drop-shadow-sm">
+                    PICIQUW
+                </h1>
+                <p class="text-slate-600 text-sm sm:text-lg mt-1.5 sm:mt-2 font-medium leading-relaxed px-1">
+                    Satu tempat praktis untuk memantau perjalanan paket batch kamu &amp; menyelesaikan pembayaran tagihan pesanan 🛍️💖
+                </p>
+            </div>
+
+            <!-- Admin Quick Overview Card (Only visible when Admin is logged in) -->
+            <div id="home-admin-summary" class="hidden clean-card rounded-3xl p-5 sm:p-6 border-2 border-dashed border-lilac-400 bg-gradient-to-r from-lilac-50/80 to-tosca-50/80">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                        <span class="text-xs font-extrabold uppercase tracking-wider text-lilac-600">Ringkasan Admin</span>
+                        <h2 class="font-display text-lg sm:text-xl font-black text-slate-800 mt-0.5">
+                            <span id="stat-pending-invoices">0</span> Tagihan Menunggu Verifikasi &bull; <span id="stat-total-batches">0</span> Batch Aktif
+                        </h2>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button onclick="switchPage('billing'); openInvoiceModal();" class="px-3.5 sm:px-4 py-2.5 rounded-2xl bg-lilac-600 hover:bg-lilac-700 text-white text-xs font-extrabold transition flex items-center gap-1.5 shadow-sm">
+                            <i data-lucide="plus-circle" class="w-4 h-4"></i> Buat Tagihan
+                        </button>
+                        <button onclick="switchPage('billing'); openExportModal();" class="px-3.5 sm:px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition flex items-center gap-1.5 shadow-sm">
+                            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Export
+                        </button>
+                        <button onclick="switchPage('tracker'); openBatchModal();" class="px-3.5 sm:px-4 py-2.5 rounded-2xl bg-tosca-500 hover:bg-tosca-600 text-white text-xs font-extrabold transition flex items-center gap-1.5 shadow-sm">
+                            <i data-lucide="package-plus" class="w-4 h-4"></i> Tambah Batch
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Two Main Portal Choice Cards -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-8">
+                <!-- Card A: Batch Tracker -->
+                <div onclick="switchPage('tracker')" class="cursor-pointer group clean-card rounded-3xl p-6 sm:p-9 transition-all duration-300 hover:-translate-y-1.5 hover:border-lilac-400 flex flex-col justify-between gap-5 sm:gap-6">
+                    <div class="space-y-3.5 sm:space-y-4">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl sm:rounded-3xl bg-gradient-to-br from-lilac-100 to-purple-200 text-lilac-600 flex items-center justify-center text-2xl sm:text-3xl shadow-inner group-hover:scale-105 transition">
+                                📦
+                            </div>
+                            <span class="px-3 sm:px-3.5 py-1 sm:py-1.5 rounded-full bg-lilac-50 text-lilac-700 border border-lilac-200 text-xs font-extrabold">
+                                Live Update
+                            </span>
+                        </div>
+
+                        <div>
+                            <h2 class="font-display text-xl sm:text-3xl font-black text-slate-800 group-hover:text-lilac-700 transition">
+                                Batch Tracker
+                            </h2>
+                            <p class="text-slate-600 text-sm sm:text-base mt-1.5 sm:mt-2 leading-relaxed">
+                                Cek posisi terkini pesanan batch kamu dari <strong>Korea, China, Jepang, &amp; Thailand</strong> mulai dari tahap PO hingga selesai (Done).
+                            </p>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                            <span class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl bg-slate-50 border border-slate-100 text-xs font-bold text-slate-600">
+                                <img src="https://flagcdn.com/w40/kr.png" alt="KR" class="w-4 h-3 rounded-xs object-cover"> KR
+                            </span>
+                            <span class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl bg-slate-50 border border-slate-100 text-xs font-bold text-slate-600">
+                                <img src="https://flagcdn.com/w40/cn.png" alt="CN" class="w-4 h-3 rounded-xs object-cover"> CH
+                            </span>
+                            <span class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl bg-slate-50 border border-slate-100 text-xs font-bold text-slate-600">
+                                <img src="https://flagcdn.com/w40/jp.png" alt="JP" class="w-4 h-3 rounded-xs object-cover"> JP
+                            </span>
+                            <span class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl bg-slate-50 border border-slate-100 text-xs font-bold text-slate-600">
+                                <img src="https://flagcdn.com/w40/th.png" alt="TH" class="w-4 h-3 rounded-xs object-cover"> THAI
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="pt-1">
+                        <span class="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-lilac-500 to-purple-500 group-hover:from-lilac-600 group-hover:to-purple-600 text-white font-extrabold text-sm shadow-md shadow-lilac-200 flex items-center justify-center gap-2 transition">
+                            <span>Masuk ke Halaman Tracker</span>
+                            <i data-lucide="arrow-right" class="w-4 h-4 group-hover:translate-x-1 transition"></i>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Card B: Cek Tagihan Customer -->
+                <div onclick="switchPage('billing')" class="cursor-pointer group clean-card rounded-3xl p-6 sm:p-9 transition-all duration-300 hover:-translate-y-1.5 hover:border-tosca-400 flex flex-col justify-between gap-5 sm:gap-6">
+                    <div class="space-y-3.5 sm:space-y-4">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl sm:rounded-3xl bg-gradient-to-br from-tosca-100 to-emerald-200 text-tosca-600 flex items-center justify-center text-2xl sm:text-3xl shadow-inner group-hover:scale-105 transition">
+                                💳
+                            </div>
+                            <span class="px-3 sm:px-3.5 py-1 sm:py-1.5 rounded-full bg-tosca-50 text-tosca-700 border border-tosca-200 text-[11px] sm:text-xs font-extrabold">
+                                QRIS &amp; Checkout Shopee
+                            </span>
+                        </div>
+
+                        <div>
+                            <h2 class="font-display text-xl sm:text-3xl font-black text-slate-800 group-hover:text-tosca-700 transition">
+                                Cek Tagihan Customer
+                            </h2>
+                            <p class="text-slate-600 text-sm sm:text-base mt-1.5 sm:mt-2 leading-relaxed">
+                                Masukkan kode tagihan untuk lihat rincian biaya, bayar via <strong>QRIS / Transfer</strong> (bebas denda 3 hari), pilih opsi barang (<strong>CO Shopee</strong> / <strong>Ditimbun</strong>), lalu akses <strong>link checkout packing Shopee</strong> setelah lunas jika memilih CO Shopee.
+                            </p>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-0.5 text-[11px] sm:text-xs font-bold text-slate-600">
+                            <span class="px-2.5 sm:px-3 py-1 rounded-xl bg-tosca-50/70 border border-tosca-100 text-tosca-700">1. Bayar (&le;3 Hari)</span>
+                            <span class="px-2.5 sm:px-3 py-1 rounded-xl bg-tosca-50/70 border border-tosca-100 text-tosca-700">2. Verifikasi Lunas</span>
+                            <span class="px-2.5 sm:px-3 py-1 rounded-xl bg-orange-50 border border-orange-200 text-orange-700">3. CO Shopee / Ditimbun</span>
+                        </div>
+                    </div>
+
+                    <div class="pt-1">
+                        <span class="w-full py-3.5 px-5 rounded-2xl bg-gradient-to-r from-tosca-500 to-emerald-500 group-hover:from-tosca-600 group-hover:to-emerald-600 text-white font-extrabold text-sm shadow-md shadow-tosca-200 flex items-center justify-center gap-2 transition">
+                            <span>Cek Tagihan &amp; Bayar</span>
+                            <i data-lucide="arrow-right" class="w-4 h-4 group-hover:translate-x-1 transition"></i>
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quick Search Invoice Shortcut on Homepage -->
+            <div class="clean-card rounded-3xl p-5 sm:p-8 bg-white/95">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div class="space-y-1">
+                        <h3 class="font-display text-base sm:text-xl font-black text-slate-800 flex items-center gap-2">
+                            <i data-lucide="ticket" class="w-5 h-5 text-tosca-500 shrink-0"></i>
+                            <span>Langsung Cek Kode Tagihanmu</span>
+                        </h3>
+                        <p class="text-xs sm:text-sm text-slate-500">Ketik kode tagihan yang diberikan admin untuk membuka halaman pembayaran atau link checkout Shopee.</p>
+                    </div>
+                    <form onsubmit="handleQuickInvoiceSearch(event)" class="flex w-full md:w-auto gap-2">
+                        <input 
+                            type="text" 
+                            id="home-invoice-input" 
+                            placeholder="Contoh: PCQ-7K4M-X9QA" 
+                            class="flex-1 min-w-0 md:w-56 px-3.5 sm:px-4 py-3 rounded-2xl bg-tosca-50/50 border-2 border-tosca-200 focus:border-tosca-500 focus:bg-white outline-none text-sm font-extrabold uppercase tracking-wider text-slate-800"
+                        >
+                        <button type="submit" class="px-4 sm:px-5 py-3 rounded-2xl bg-tosca-500 hover:bg-tosca-600 text-white font-extrabold text-sm shadow-sm transition flex items-center justify-center gap-1.5 shrink-0">
+                            <i data-lucide="search" class="w-4 h-4"></i>
+                            <span>Cek</span>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== PAGE 2: BATCH TRACKER ==================== -->
+        <section id="page-tracker" class="hidden">
+            <div class="text-center mb-7 sm:mb-10">
+                <div class="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-1.5 sm:py-2 rounded-full bg-white border-2 border-lilac-200 text-[11px] sm:text-xs font-extrabold text-lilac-700 mb-3.5 sm:mb-4 shadow-sm tracking-wide max-w-full">
+                    <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-tosca-400 animate-ping shrink-0"></span>
+                    <span class="truncate">LIVE SHIPMENT &amp; BATCH UPDATES ✨</span>
+                </div>
+                
+                <h1 class="font-display text-3xl sm:text-5xl font-black tracking-wide bg-gradient-to-r from-lilac-600 via-purple-500 to-tosca-500 bg-clip-text text-transparent pb-1 sm:pb-2">
+                    Batch Tracker PICIQUW
+                </h1>
+                <p class="text-slate-600 text-sm sm:text-base max-w-xl mx-auto mt-1 font-medium leading-relaxed px-1">
+                    Cek status terkini pesanan &amp; perjalanan paket kamu dengan mudah dan nyaman 🛍️📦
+                </p>
+
+                <!-- 7-Step Flow Guide Box -->
+                <div class="mt-5 sm:mt-6 w-full bg-white/95 backdrop-blur-md p-4 sm:p-6 rounded-3xl border-2 border-lilac-100 shadow-sm">
+                    <p class="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-3 sm:mb-3.5">
+                        Alur Perjalanan Paket PICIQUW (7 Tahap)
+                    </p>
+                    <div class="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center gap-2 sm:gap-3 text-[11px] sm:text-sm font-bold">
+                        <div class="flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-3 sm:px-4 rounded-2xl bg-pink-50 text-pink-700 border border-pink-100">
+                            <span>🛍️</span>
+                            <span>1. Pre-order (PO)</span>
+                        </div>
+                        <div class="flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-3 sm:px-4 rounded-2xl bg-amber-50 text-amber-700 border border-amber-100">
+                            <span>🚚</span>
+                            <span>2. Shipping</span>
+                        </div>
+                        <div class="flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-3 sm:px-4 rounded-2xl bg-lilac-50 text-lilac-700 border border-lilac-100">
+                            <span>🏢</span>
+                            <span>3. WH Luar</span>
+                        </div>
+                        <div class="flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-3 sm:px-4 rounded-2xl bg-tosca-50 text-tosca-700 border border-tosca-100">
+                            <span>✈️</span>
+                            <span>4. OTW INA</span>
+                        </div>
+                        <div class="flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-3 sm:px-4 rounded-2xl bg-sky-50 text-sky-700 border border-sky-100">
+                            <span>🏠</span>
+                            <span>5. WH INA</span>
+                        </div>
+                        <div class="flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-3 sm:px-4 rounded-2xl bg-orange-50 text-orange-700 border border-orange-100">
+                            <span>💳</span>
+                            <span>6. Pelunasan</span>
+                        </div>
+                        <div class="col-span-2 sm:col-span-1 flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-3 sm:px-4 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-100">
+                            <span>🎉</span>
+                            <span>7. Done</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Country Navigation Tabs -->
+            <nav aria-label="Pilih Negara Batch" class="mb-6 sm:mb-8">
+                <div id="country-tabs" class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5"></div>
+            </nav>
+
+            <!-- Admin Controls for Batches -->
+            <div id="admin-controls" class="hidden mb-6 sm:mb-8 clean-card rounded-3xl p-5 sm:p-7 border-2 border-dashed border-lilac-400">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="space-y-1">
+                        <h2 class="font-display text-base sm:text-xl font-extrabold text-lilac-700 flex items-center gap-2">
+                            <i data-lucide="sparkles" class="w-5 h-5 text-tosca-500 shrink-0"></i>
+                            <span>Kelola <span id="admin-current-country-label">Batch KR</span></span>
+                        </h2>
+                        <p class="text-xs sm:text-sm text-slate-500">Tambah batch baru atau atur status Coming Soon negara ini.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                        <button id="toggle-coming-soon-btn" onclick="toggleCountryComingSoon()" class="px-3.5 sm:px-4 py-2.5 rounded-2xl text-xs font-bold border-2 border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition flex items-center gap-2">
+                            <i data-lucide="clock" class="w-4 h-4 text-lilac-500"></i>
+                            <span id="toggle-coming-soon-text">Set Coming Soon</span>
+                        </button>
+                        <button onclick="openBatchModal()" class="px-4 sm:px-5 py-2.5 rounded-2xl text-xs font-extrabold bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white shadow-md shadow-lilac-200 transition flex items-center gap-2">
+                            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                            <span>Tambah Batch Baru</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Search & Filter Bar -->
+            <div id="filter-bar" class="mb-6 sm:mb-8 bg-white/95 p-4 sm:p-6 rounded-3xl border-2 border-lilac-100 shadow-sm space-y-3.5 sm:space-y-4">
+                <div class="relative w-full">
+                    <i data-lucide="search" class="w-4 h-4 sm:w-5 sm:h-5 text-lilac-400 absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2"></i>
+                    <input 
+                        type="text" 
+                        id="search-input" 
+                        placeholder="Cari nomor batch atau catatan..." 
+                        oninput="renderBatches()"
+                        class="w-full pl-10 sm:pl-12 pr-4 py-3 sm:py-3.5 rounded-2xl bg-lilac-50/50 border-2 border-lilac-100 focus:border-lilac-400 focus:bg-white outline-none text-xs sm:text-base font-medium text-slate-700 transition"
+                    >
+                </div>
+                
+                <div class="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
+                    <span class="w-full sm:w-auto text-xs sm:text-sm font-bold text-slate-400 mb-0.5 sm:mb-0 sm:mr-1">Filter Status:</span>
+                    <button onclick="setStatusFilter('ALL')" data-filter="ALL" class="filter-pill px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-extrabold transition bg-lilac-500 text-white shadow-sm">
+                        Semua Batch
+                    </button>
+                    <button onclick="setStatusFilter('Pre-order (PO)')" data-filter="Pre-order (PO)" class="filter-pill px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold transition bg-slate-50 text-slate-600 hover:bg-pink-50 border border-slate-200">
+                        🛍️ Pre-order (PO)
+                    </button>
+                    <button onclick="setStatusFilter('Shipping')" data-filter="Shipping" class="filter-pill px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold transition bg-slate-50 text-slate-600 hover:bg-amber-50 border border-slate-200">
+                        🚚 Shipping
+                    </button>
+                    <button onclick="setStatusFilter('WH Luar')" data-filter="WH Luar" class="filter-pill px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold transition bg-slate-50 text-slate-600 hover:bg-lilac-50 border border-slate-200">
+                        🏢 WH Luar
+                    </button>
+                    <button onclick="setStatusFilter('OTW INA')" data-filter="OTW INA" class="filter-pill px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold transition bg-slate-50 text-slate-600 hover:bg-tosca-50 border border-slate-200">
+                        ✈️ OTW INA
+                    </button>
+                    <button onclick="setStatusFilter('WH INA')" data-filter="WH INA" class="filter-pill px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold transition bg-slate-50 text-slate-600 hover:bg-sky-50 border border-slate-200">
+                        🏠 WH INA
+                    </button>
+                    <button onclick="setStatusFilter('Pelunasan')" data-filter="Pelunasan" class="filter-pill px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold transition bg-slate-50 text-slate-600 hover:bg-orange-50 border border-slate-200">
+                        💳 Pelunasan
+                    </button>
+                    <button onclick="setStatusFilter('Done')" data-filter="Done" class="filter-pill px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold transition bg-slate-50 text-slate-600 hover:bg-emerald-50 border border-slate-200">
+                        🎉 Done
+                    </button>
+                </div>
+            </div>
+
+            <!-- Loading State -->
+            <div id="loading-state" class="py-16 sm:py-20 text-center">
+                <div class="inline-block w-11 h-11 sm:w-12 sm:h-12 border-4 border-lilac-200 border-t-tosca-400 rounded-full animate-spin mb-4"></div>
+                <p class="text-sm sm:text-base text-slate-600 font-semibold">Memuat data batch PICIQUW...</p>
+            </div>
+
+            <!-- Coming Soon View -->
+            <div id="coming-soon-view" class="hidden clean-card rounded-3xl p-8 sm:p-14 text-center">
+                <div class="w-20 h-20 sm:w-24 sm:h-24 mx-auto mb-5 sm:mb-6 rounded-3xl bg-gradient-to-br from-lilac-100 to-tosca-100 flex items-center justify-center text-4xl sm:text-5xl shadow-inner animate-float" id="cs-flag"></div>
+                <span class="inline-block px-4 py-1.5 rounded-full bg-lilac-100 text-lilac-700 text-xs font-extrabold tracking-widest uppercase mb-3.5 sm:mb-4">
+                    Coming Soon
+                </span>
+                <h2 class="font-display text-xl sm:text-3xl font-black text-slate-800 mb-3" id="cs-title">
+                    Batch Segera Hadir!
+                </h2>
+                <p class="text-slate-600 text-sm sm:text-base max-w-md mx-auto leading-relaxed">
+                    Lagi dipersiapin nih sama PICIQUW! Pantau terus update dari kami ya, nanti status pengiriman batch negara ini bakal muncul lengkap di sini ✨
+                </p>
+            </div>
+
+            <!-- Batch Cards List -->
+            <div id="batch-list" class="grid grid-cols-1 xl:grid-cols-2 gap-5 sm:gap-7 items-stretch"></div>
+
+            <!-- Empty State -->
+            <div id="empty-state" class="hidden clean-card rounded-3xl p-8 sm:p-12 text-center">
+                <div class="w-16 h-16 sm:w-20 sm:h-20 mx-auto mb-4 sm:mb-5 rounded-3xl bg-tosca-50 text-tosca-500 flex items-center justify-center">
+                    <i data-lucide="package-open" class="w-8 h-8 sm:w-10 sm:h-10"></i>
+                </div>
+                <h3 class="font-display text-lg sm:text-xl font-extrabold text-slate-800">Belum Ada Data Batch</h3>
+                <p class="text-xs sm:text-sm text-slate-500 mt-2 max-w-sm mx-auto leading-relaxed">
+                    Belum ada batch yang ditambahkan atau tidak ada yang cocok dengan filter pencarianmu.
+                </p>
+            </div>
+        </section>
+
+        <!-- ==================== PAGE 3: CEK TAGIHAN & PEMBAYARAN ==================== -->
+        <section id="page-billing" class="hidden max-w-6xl mx-auto space-y-6 sm:space-y-8">
+            <div class="text-center max-w-2xl mx-auto">
+                <div class="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full bg-white border-2 border-tosca-200 text-[11px] sm:text-xs font-extrabold text-tosca-700 mb-3.5 sm:mb-4 shadow-sm tracking-wide max-w-full">
+                    <i data-lucide="shield-check" class="w-3.5 h-3.5 text-tosca-500 shrink-0"></i>
+                    <span class="truncate">PEMBAYARAN &amp; CHECKOUT PACKING SHOPEE</span>
+                </div>
+                <h1 class="font-display text-3xl sm:text-5xl font-black tracking-wide bg-gradient-to-r from-tosca-500 via-teal-500 to-lilac-600 bg-clip-text text-transparent pb-1 sm:pb-2">
+                    Cek Tagihan Customer
+                </h1>
+                <p class="text-slate-600 text-sm sm:text-base mt-1 font-medium leading-relaxed px-1">
+                    Masukkan kode tagihan untuk membayar via QRIS / transfer, pilih opsi barang (CO Shopee atau Ditimbun), kirim bukti bayar, dan dapatkan link <strong>checkout packing Shopee</strong> setelah tagihanmu lunas (khusus opsi CO Shopee) 🧾✨
+                </p>
+            </div>
+
+            <!-- ADMIN INVOICE MANAGEMENT PANEL -->
+            <div id="admin-billing-panel" class="hidden space-y-5 sm:space-y-6">
+                <div class="clean-card rounded-3xl p-5 sm:p-6 border-2 border-dashed border-lilac-400">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="space-y-1">
+                            <h2 class="font-display text-base sm:text-lg font-extrabold text-lilac-700 flex items-center gap-2">
+                                <i data-lucide="receipt" class="w-5 h-5 text-tosca-500 shrink-0"></i>
+                                <span>Kelola Tagihan Customer (Admin)</span>
+                            </h2>
+                            <p class="text-xs sm:text-sm text-slate-500">Denda Rp 2.000/hari otomatis dihitung jika lewat 3 hari dari input sampai diset <strong>Lunas</strong>.</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button onclick="openExportModal()" class="px-3.5 sm:px-4 py-2.5 rounded-2xl text-xs font-extrabold border-2 border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 transition flex items-center gap-1.5">
+                                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                                <span>Export Excel / CSV</span>
+                            </button>
+                            <button onclick="openPaymentSettingsModal()" class="px-3.5 sm:px-4 py-2.5 rounded-2xl text-xs font-bold border-2 border-tosca-200 bg-tosca-50 hover:bg-tosca-100 text-tosca-700 transition flex items-center gap-1.5">
+                                <i data-lucide="qr-code" class="w-4 h-4"></i>
+                                <span>Atur QRIS &amp; Rekening</span>
+                            </button>
+                            <button onclick="openInvoiceModal()" class="px-4 sm:px-5 py-2.5 rounded-2xl text-xs font-extrabold bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white shadow-md shadow-lilac-200 transition flex items-center gap-1.5">
+                                <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                                <span>Buat Kode Tagihan</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Admin Invoice Filter & Search -->
+                    <div class="mt-5 pt-5 border-t border-slate-100 space-y-3">
+                        <div class="relative">
+                            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2"></i>
+                            <input 
+                                type="text" 
+                                id="admin-invoice-search" 
+                                oninput="renderAdminInvoices()" 
+                                placeholder="Cari kode tagihan, nama customer, atau rincian..." 
+                                class="w-full pl-11 pr-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-400 focus:bg-white outline-none text-xs sm:text-sm font-medium"
+                            >
+                        </div>
+                        <div class="flex flex-wrap gap-1.5 sm:gap-2">
+                            <button onclick="setAdminInvoiceFilter('ALL')" data-inv-filter="ALL" class="inv-filter-pill px-3 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold bg-lilac-500 text-white">Semua</button>
+                            <button onclick="setAdminInvoiceFilter('Menunggu Verifikasi')" data-inv-filter="Menunggu Verifikasi" class="inv-filter-pill px-3 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-600">⏳ Menunggu Verifikasi</button>
+                            <button onclick="setAdminInvoiceFilter('Belum Bayar')" data-inv-filter="Belum Bayar" class="inv-filter-pill px-3 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-600">💳 Belum Bayar</button>
+                            <button onclick="setAdminInvoiceFilter('Lunas')" data-inv-filter="Lunas" class="inv-filter-pill px-3 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-600">✅ Lunas</button>
+                            <button onclick="setAdminInvoiceFilter('Bukti Ditolak')" data-inv-filter="Bukti Ditolak" class="inv-filter-pill px-3 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-600">⚠️ Bukti Ditolak</button>
+                        </div>
+                    </div>
+
+                    <!-- Admin Invoice List -->
+                    <div id="admin-invoice-list" class="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+                </div>
+            </div>
+
+            <!-- CUSTOMER INVOICE LOOKUP BOX -->
+            <div class="max-w-xl mx-auto clean-card rounded-3xl p-5 sm:p-8">
+                <form onsubmit="handleSearchInvoice(event)" class="space-y-3.5 sm:space-y-4">
+                    <label for="customer-invoice-code" class="block text-xs font-extrabold uppercase tracking-wider text-slate-500 text-center">
+                        Masukkan Kode Tagihan Kamu
+                    </label>
+                    <div class="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
+                        <input 
+                            type="text" 
+                            id="customer-invoice-code" 
+                            placeholder="CONTOH: PCQ-7K4M-X9QA" 
+                            required
+                            class="w-full sm:flex-1 min-w-0 px-4 sm:px-5 py-3.5 rounded-2xl bg-lilac-50/70 border-2 border-lilac-200 focus:border-tosca-500 focus:bg-white outline-none text-center sm:text-left text-base sm:text-lg font-black uppercase tracking-widest text-slate-800"
+                        >
+                        <button type="submit" id="search-invoice-btn" class="w-full sm:w-auto px-6 py-3.5 rounded-2xl bg-gradient-to-r from-tosca-500 to-lilac-500 hover:from-tosca-600 hover:to-lilac-600 text-white font-extrabold text-sm shadow-lg shadow-tosca-200 transition flex items-center justify-center gap-2 shrink-0">
+                            <i data-lucide="search" class="w-4 h-4"></i>
+                            <span>Lihat Tagihan</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- INVOICE NOT FOUND ALERT -->
+            <div id="invoice-not-found" class="hidden max-w-xl mx-auto clean-card rounded-3xl p-6 sm:p-8 text-center border-rose-200 bg-rose-50/60">
+                <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-rose-100 text-rose-500 flex items-center justify-center mx-auto mb-3">
+                    <i data-lucide="file-x" class="w-6 h-6 sm:w-7 sm:h-7"></i>
+                </div>
+                <h3 class="font-display font-extrabold text-base sm:text-lg text-slate-800">Kode Tagihan Tidak Ditemukan</h3>
+                <p class="text-xs sm:text-sm text-slate-600 mt-1">
+                    Pastikan huruf dan angka kode tagihan sudah sesuai dengan yang diberikan oleh admin PICIQUW ya.
+                </p>
+            </div>
+
+            <!-- CUSTOMER INVOICE DETAIL & PAYMENT RESULT -->
+            <div id="customer-invoice-result" class="hidden max-w-3xl mx-auto space-y-5 sm:space-y-6">
+                <!-- 1. Invoice Summary Card -->
+                <div class="clean-card rounded-3xl p-5 sm:p-8 space-y-5 sm:space-y-6">
+                    <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4 pb-4 sm:pb-5 border-b border-slate-100">
+                        <div>
+                            <span class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Kode Tagihan</span>
+                            <div class="flex items-center gap-2.5 mt-0.5">
+                                <h2 id="inv-res-code" class="font-display text-2xl sm:text-3xl font-black text-lilac-700 tracking-wider">PCQ-0000</h2>
+                                <button onclick="copyText(document.getElementById('inv-res-code').textContent, 'Kode tagihan disalin!')" class="p-2 rounded-xl bg-lilac-50 hover:bg-lilac-100 text-lilac-600 transition" title="Salin Kode">
+                                    <i data-lucide="copy" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div id="inv-res-status-badge" class="self-start"></div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-sm">
+                        <div class="p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-100">
+                            <span class="block text-xs font-bold text-slate-400">Nama Customer</span>
+                            <span id="inv-res-customer" class="font-extrabold text-slate-800 text-sm sm:text-base mt-0.5 block">-</span>
+                        </div>
+                        <div class="p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-100">
+                            <span class="block text-xs font-bold text-slate-400">Batch / Kategori Pesanan</span>
+                            <span id="inv-res-batch" class="font-extrabold text-slate-800 text-sm sm:text-base mt-0.5 block">-</span>
+                        </div>
+                        <div class="p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-100">
+                            <span class="block text-xs font-bold text-slate-400">Tanggal Tagihan Dibuat</span>
+                            <span id="inv-res-created" class="font-extrabold text-slate-700 text-xs sm:text-sm mt-0.5 block">-</span>
+                        </div>
+                        <div class="p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-100">
+                            <span class="block text-xs font-bold text-slate-400">Batas Bayar Tanpa Denda (3 Hari)</span>
+                            <span id="inv-res-deadline" class="font-extrabold text-slate-700 text-xs sm:text-sm mt-0.5 block">-</span>
+                        </div>
+                    </div>
+
+                    <div class="p-4 sm:p-5 rounded-2xl bg-lilac-50/50 border border-lilac-100 space-y-1.5">
+                        <span class="block text-xs font-extrabold uppercase tracking-wider text-lilac-600">Rincian Pesanan</span>
+                        <p id="inv-res-items" class="text-sm sm:text-base text-slate-700 font-medium whitespace-pre-line leading-relaxed">-</p>
+                    </div>
+
+                    <div id="inv-res-note-box" class="hidden p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-sm sm:text-base text-amber-950 leading-relaxed">
+                        <strong class="font-black uppercase tracking-wide text-amber-800 block text-xs mb-1">📌 Catatan Admin:</strong>
+                        <span id="inv-res-note" class="font-bold"></span>
+                    </div>
+
+                    <!-- LIVE COUNTDOWN BOX -->
+                    <div id="inv-grace-info-box" class="hidden p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-tosca-50 via-emerald-50/70 to-lilac-50/70 border-2 border-tosca-200 space-y-3.5 sm:space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-tosca-800">
+                                <span class="w-2.5 h-2.5 rounded-full bg-tosca-500 animate-ping shrink-0"></span>
+                                <span>Sisa Waktu Bebas Denda</span>
+                            </div>
+                            <span id="inv-countdown-urgency-badge" class="px-2.5 sm:px-3 py-1 rounded-full bg-tosca-100 text-tosca-800 text-[11px] font-extrabold">
+                                Aman &bull; Denda Rp 0
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-4 gap-2 sm:gap-3 text-center">
+                            <div class="bg-white/95 rounded-2xl py-2.5 sm:py-3 px-1.5 sm:px-2 border border-tosca-200/80 shadow-xs">
+                                <div id="cd-days" class="font-display text-xl sm:text-3xl font-black text-tosca-700 leading-none">00</div>
+                                <div class="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mt-1">Hari</div>
+                            </div>
+                            <div class="bg-white/95 rounded-2xl py-2.5 sm:py-3 px-1.5 sm:px-2 border border-tosca-200/80 shadow-xs">
+                                <div id="cd-hours" class="font-display text-xl sm:text-3xl font-black text-tosca-700 leading-none">00</div>
+                                <div class="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mt-1">Jam</div>
+                            </div>
+                            <div class="bg-white/95 rounded-2xl py-2.5 sm:py-3 px-1.5 sm:px-2 border border-tosca-200/80 shadow-xs">
+                                <div id="cd-minutes" class="font-display text-xl sm:text-3xl font-black text-tosca-700 leading-none">00</div>
+                                <div class="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mt-1">Menit</div>
+                            </div>
+                            <div class="bg-white/95 rounded-2xl py-2.5 sm:py-3 px-1.5 sm:px-2 border border-tosca-200/80 shadow-xs">
+                                <div id="cd-seconds" class="font-display text-xl sm:text-3xl font-black text-lilac-600 leading-none">00</div>
+                                <div class="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mt-1">Detik</div>
+                            </div>
+                        </div>
+
+                        <p class="text-xs text-tosca-900 leading-relaxed text-center sm:text-left">
+                            Selesaikan pembayaran &amp; tunggu konfirmasi lunas sebelum <strong id="inv-grace-deadline-inline">-</strong>. Jika melewati waktu tersebut, dikenakan denda keterlambatan <strong>Rp 2.000 / hari</strong> hingga dinyatakan lunas oleh admin.
+                        </p>
+                    </div>
+
+                    <!-- Late Fee Breakdown Box -->
+                    <div id="inv-penalty-box" class="hidden p-4 sm:p-5 rounded-2xl bg-rose-50/90 border-2 border-rose-200 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-rose-700">
+                                <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+                                <span>Rincian Denda (&gt; 3 Hari)</span>
+                            </span>
+                            <span id="inv-penalty-days-badge" class="px-3 py-1 rounded-full bg-rose-600 text-white text-xs font-extrabold">Terlambat 0 Hari</span>
+                        </div>
+
+                        <div class="space-y-1.5 text-xs sm:text-sm text-slate-700 bg-white/90 p-3.5 rounded-xl border border-rose-100">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium text-slate-500">Tagihan Awal Pesanan</span>
+                                <span id="inv-base-amount-text" class="font-bold text-slate-800 shrink-0">Rp 0</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-medium text-rose-700">Denda (<span id="inv-penalty-calc-label">0 hari × Rp 2.000</span>)</span>
+                                <span id="inv-penalty-amount-text" class="font-extrabold text-rose-600 shrink-0">+ Rp 0</span>
+                            </div>
+                        </div>
+
+                        <p id="inv-penalty-status-note" class="text-[11px] text-rose-700 font-medium leading-relaxed">
+                            Denda Rp 2.000/hari terus berjalan sampai pembayaran dikonfirmasi <strong>Lunas</strong> oleh admin.
+                        </p>
+                    </div>
+
+                    <!-- Total Amount Box -->
+                    <div class="p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-lilac-600 via-purple-600 to-tosca-500 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4 shadow-lg shadow-lilac-200">
+                        <div>
+                            <span class="text-xs font-bold uppercase tracking-wider text-white/80">Total Tagihan Pembayaran</span>
+                            <div id="inv-res-amount" class="font-display text-2xl sm:text-4xl font-black mt-0.5">Rp 0</div>
+                            <div id="inv-res-amount-sub" class="hidden text-xs text-white/90 font-semibold mt-1"></div>
+                        </div>
+                        <button id="copy-amount-btn" type="button" class="w-full sm:w-auto px-4 py-2.5 rounded-2xl bg-white/20 hover:bg-white/30 text-white text-xs font-extrabold transition flex items-center justify-center gap-2 backdrop-blur-xs shrink-0">
+                            <i data-lucide="copy" class="w-4 h-4"></i>
+                            <span>Salin Nominal</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- SHOPEE CHECKOUT PACKING CARD -->
+                <div id="shopee-packing-box" class="hidden clean-card rounded-3xl p-5 sm:p-8 border-2 border-orange-300 bg-gradient-to-br from-orange-50 via-amber-50/60 to-white space-y-4">
+                    <div class="flex items-start gap-3.5 sm:gap-4">
+                        <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-orange-500 to-rose-500 text-white flex items-center justify-center text-xl sm:text-2xl shadow-md shadow-orange-200 shrink-0">
+                            🛍️
+                        </div>
+                        <div class="space-y-1 flex-1 min-w-0">
+                            <span class="inline-block px-3 py-0.5 rounded-full bg-orange-100 text-orange-700 text-[11px] font-extrabold uppercase tracking-wider">
+                                Tahap Berikutnya &bull; Checkout Packing
+                            </span>
+                            <h3 class="font-display text-lg sm:text-2xl font-black text-slate-800">
+                                Link Checkout Packing Shopee
+                            </h3>
+                            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                                Tagihan kamu sudah dikonfirmasi <strong>Lunas</strong>! Silakan checkout biaya packing &amp; pengiriman lokal melalui link Shopee khusus pesananmu di bawah ini:
+                            </p>
+                        </div>
+                    </div>
+
+                    <div id="shopee-link-ready" class="hidden pt-2 space-y-3">
+                        <div class="p-3.5 rounded-2xl bg-white border border-orange-200 flex items-center justify-between gap-2 text-xs text-slate-600">
+                            <span id="shopee-link-display" class="truncate font-semibold text-orange-700 min-w-0">https://shopee.co.id/...</span>
+                            <button type="button" id="copy-shopee-link-btn" class="px-3 py-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-700 font-extrabold shrink-0 transition flex items-center gap-1">
+                                <i data-lucide="copy" class="w-3.5 h-3.5"></i> Salin Link
+                            </button>
+                        </div>
+                        <a id="customer-shopee-btn" href="#" target="_blank" rel="noopener noreferrer" class="w-full py-3.5 sm:py-4 px-5 sm:px-6 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white font-extrabold text-xs sm:text-base shadow-lg shadow-orange-200 transition flex items-center justify-center gap-2">
+                            <i data-lucide="shopping-bag" class="w-4 h-4 sm:w-5 sm:h-5 shrink-0"></i>
+                            <span>Buka Link Checkout Packing Shopee</span>
+                            <i data-lucide="external-link" class="w-4 h-4 shrink-0"></i>
+                        </a>
+                    </div>
+
+                    <div id="shopee-link-pending" class="hidden p-4 rounded-2xl bg-white/90 border border-orange-200 text-xs sm:text-sm text-slate-600 flex items-center gap-3">
+                        <i data-lucide="clock" class="w-5 h-5 text-orange-500 shrink-0"></i>
+                        <span>Admin sedang menyiapkan link checkout packing Shopee khusus untuk pesananmu. Silakan cek halaman ini kembali sebentar lagi ya ✨</span>
+                    </div>
+                </div>
+
+                <!-- STOCKPILE (DITIMBUN) INFO CARD -->
+                <div id="stockpile-box" class="hidden clean-card rounded-3xl p-5 sm:p-8 border-2 border-lilac-300 bg-gradient-to-br from-lilac-50 via-white to-tosca-50/60">
+                    <div class="flex items-start gap-3.5 sm:gap-4">
+                        <div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-br from-lilac-500 to-tosca-500 text-white flex items-center justify-center text-xl sm:text-2xl shadow-md shadow-lilac-200 shrink-0">
+                            📦
+                        </div>
+                        <div class="space-y-1 flex-1 min-w-0">
+                            <span class="inline-block px-3 py-0.5 rounded-full bg-lilac-100 text-lilac-700 text-[11px] font-extrabold uppercase tracking-wider">
+                                Opsi Pilihanmu &bull; Ditimbun
+                            </span>
+                            <h3 class="font-display text-lg sm:text-2xl font-black text-slate-800">
+                                Barangmu Ditimbun Dulu
+                            </h3>
+                            <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                                Tagihan kamu sudah <strong>Lunas</strong>. Karena kamu memilih opsi <strong>ditimbun</strong>, tidak ada link checkout packing Shopee yang perlu diproses saat ini. Jika nanti ingin barangnya dikirim, hubungi admin PICIQUW lewat halaman
+                                <button type="button" onclick="switchPage('help')" class="font-extrabold text-lilac-700 underline underline-offset-2">QnA &amp; Kontak</button>.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Payment Methods Card -->
+                <div id="payment-methods-section" class="clean-card rounded-3xl p-5 sm:p-8 space-y-5 sm:space-y-6">
+                    <div>
+                        <h3 class="font-display text-lg sm:text-xl font-black text-slate-800 flex items-center gap-2">
+                            <i data-lucide="wallet" class="w-5 h-5 text-tosca-500 shrink-0"></i>
+                            <span>Pilih Metode Pembayaran</span>
+                        </h3>
+                        <p class="text-xs sm:text-sm text-slate-500 mt-1">Silakan lakukan pembayaran sesuai nominal total tagihan (termasuk denda jika melewati 3 hari) melalui QRIS atau rekening di bawah ini.</p>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 items-stretch">
+                        <!-- QRIS Display -->
+                        <div class="p-4 sm:p-5 rounded-3xl bg-gradient-to-b from-lilac-50/80 to-white border-2 border-lilac-200 text-center flex flex-col justify-between gap-4 h-full">
+                            <div>
+                                <div class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full bg-lilac-100 text-lilac-700 text-[11px] sm:text-xs font-extrabold">
+                                    <i data-lucide="qr-code" class="w-3.5 h-3.5 shrink-0"></i>
+                                    <span>Scan QRIS (Semua E-Wallet &amp; M-Banking)</span>
+                                </div>
+                            </div>
+
+                            <div id="qris-display-wrapper" class="bg-white p-3 rounded-2xl border border-lilac-100 shadow-xs inline-block mx-auto my-auto">
+                                <img id="qris-image-el" src="" alt="QRIS PICIQUW" class="w-48 h-48 sm:w-60 sm:h-60 object-contain mx-auto rounded-xl hidden">
+                                <div id="qris-placeholder" class="w-48 h-48 sm:w-56 sm:h-56 flex flex-col items-center justify-center text-slate-400 text-xs p-4">
+                                    <i data-lucide="image-off" class="w-8 h-8 mb-2 text-lilac-300"></i>
+                                    <span>QRIS belum diunggah admin. Gunakan transfer rekening di samping.</span>
+                                </div>
+                            </div>
+
+                            <div id="qris-actions" class="hidden flex flex-wrap items-center justify-center gap-2">
+                                <button type="button" onclick="openImageLightbox(document.getElementById('qris-image-el').src, 'QRIS Pembayaran PICIQUW')" class="px-3.5 sm:px-4 py-2 rounded-xl bg-lilac-100 hover:bg-lilac-200 text-lilac-700 text-xs font-extrabold transition flex items-center gap-1.5">
+                                    <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i> Perbesar QRIS
+                                </button>
+                                <a id="qris-download-link" href="#" download="QRIS-PICIQUW.png" target="_blank" class="px-3.5 sm:px-4 py-2 rounded-xl bg-tosca-100 hover:bg-tosca-200 text-tosca-700 text-xs font-extrabold transition flex items-center gap-1.5">
+                                    <i data-lucide="download" class="w-3.5 h-3.5"></i> Simpan Gambar
+                                </a>
+                            </div>
+                        </div>
+
+                        <!-- Bank Transfer / E-Wallet List -->
+                        <div class="p-4 sm:p-5 rounded-3xl bg-gradient-to-b from-tosca-50/80 to-white border-2 border-tosca-200 flex flex-col justify-between gap-4 h-full">
+                            <div class="text-center">
+                                <div class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full bg-tosca-100 text-tosca-700 text-[11px] sm:text-xs font-extrabold">
+                                    <i data-lucide="landmark" class="w-3.5 h-3.5 shrink-0"></i>
+                                    <span>Atau Transfer Bank / E-Wallet</span>
+                                </div>
+                            </div>
+                            <div id="other-payments-list" class="flex-1 flex flex-col justify-between gap-3"></div>
+                        </div>
+                    </div>
+
+                    <!-- Payment Notes Box -->
+                    <div class="p-4 sm:p-6 rounded-3xl bg-amber-50 border-2 border-amber-400 shadow-md shadow-amber-100/80 space-y-2.5">
+                        <div class="flex items-center gap-2 text-xs sm:text-sm font-black uppercase tracking-wider text-amber-800">
+                            <i data-lucide="alert-circle" class="w-5 h-5 text-amber-600 shrink-0"></i>
+                            <span>Catatan Penting Pembayaran</span>
+                        </div>
+                        <div id="payment-instruction-note" class="text-sm sm:text-lg font-extrabold text-slate-900 leading-relaxed space-y-2">
+                            Pastikan nominal transfer sesuai dengan total tagihan agar proses verifikasi lebih cepat ✨
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Upload Proof of Payment Card -->
+                <div class="clean-card rounded-3xl p-5 sm:p-8 space-y-4 sm:space-y-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 class="font-display text-lg sm:text-xl font-black text-slate-800 flex items-center gap-2">
+                                <i data-lucide="image-plus" class="w-5 h-5 text-lilac-500 shrink-0"></i>
+                                <span>Bukti Pembayaran</span>
+                            </h3>
+                            <p class="text-xs sm:text-sm text-slate-500 mt-0.5">Unggah screenshot / foto bukti transfer kamu di bawah ini.</p>
+                        </div>
+                    </div>
+
+                    <div id="proof-verified-box" class="hidden p-4 sm:p-5 rounded-2xl bg-tosca-50 border-2 border-tosca-200 flex flex-col sm:flex-row items-center gap-4">
+                        <div class="w-12 h-12 rounded-2xl bg-tosca-500 text-white flex items-center justify-center shrink-0">
+                            <i data-lucide="check-circle-2" class="w-7 h-7"></i>
+                        </div>
+                        <div class="flex-1 text-center sm:text-left">
+                            <h4 class="font-display font-black text-base text-tosca-800">Pembayaran Sudah Dikonfirmasi Lunas!</h4>
+                            <p id="proof-verified-msg" class="text-xs text-tosca-700 mt-0.5">Terima kasih sudah melakukan pembayaran. Jangan lupa lanjutkan checkout packing Shopee di atas ya ✨</p>
+                        </div>
+                        <button id="view-verified-proof-btn" type="button" class="w-full sm:w-auto px-4 py-2 rounded-xl bg-white border border-tosca-200 text-tosca-700 text-xs font-extrabold hover:bg-tosca-100 transition">
+                            Lihat Bukti Bayar
+                        </button>
+                    </div>
+
+                    <div id="existing-proof-box" class="hidden p-4 rounded-2xl bg-lilac-50/70 border border-lilac-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3.5 sm:gap-4">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <img id="existing-proof-thumb" src="" alt="Bukti Bayar" class="w-14 h-14 sm:w-16 sm:h-16 rounded-xl object-cover border border-lilac-200 cursor-pointer shrink-0" onclick="openImageLightbox(this.src, 'Bukti Pembayaran Terunggah')">
+                            <div class="min-w-0">
+                                <span class="text-xs font-extrabold text-lilac-700 block">Bukti Pembayaran Terkirim</span>
+                                <span id="existing-proof-time" class="text-[11px] text-slate-500 block mt-0.5">-</span>
+                                <span id="existing-proof-note" class="text-xs text-slate-700 italic block mt-0.5 break-words"></span>
+                            </div>
+                        </div>
+                        <button type="button" onclick="openImageLightbox(document.getElementById('existing-proof-thumb').src, 'Bukti Pembayaran Terunggah')" class="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-white border border-lilac-200 text-lilac-700 text-xs font-bold hover:bg-lilac-100 transition shrink-0">
+                            Perbesar Foto
+                        </button>
+                    </div>
+
+                    <form id="upload-proof-form" onsubmit="handleUploadPaymentProof(event)" class="space-y-4">
+                        <!-- Pilihan Opsi Barang: CO Shopee / Ditimbun -->
+                        <fieldset class="space-y-2.5">
+                            <legend class="block text-xs font-extrabold text-slate-700 mb-1">
+                                Pilih Opsi Barang Setelah Lunas <span class="text-rose-500">*</span>
+                            </legend>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="delivery-option" value="co_shopee" onchange="document.getElementById('delivery-option-error').classList.add('hidden')" class="peer sr-only">
+                                    <div class="h-full p-3.5 rounded-2xl border-2 border-slate-200 bg-slate-50/70 hover:border-orange-300 peer-checked:border-orange-400 peer-checked:bg-orange-50 peer-focus-visible:ring-2 peer-focus-visible:ring-orange-300 transition flex items-start gap-3">
+                                        <span class="text-2xl leading-none">🛍️</span>
+                                        <div class="min-w-0">
+                                            <div class="text-sm font-extrabold text-slate-800">CO Shopee</div>
+                                            <p class="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-relaxed">Setelah dinyatakan lunas, kamu langsung mendapat <strong>link checkout packing Shopee</strong> untuk pengiriman barang ke rumah.</p>
+                                        </div>
+                                    </div>
+                                </label>
+                                <label class="cursor-pointer">
+                                    <input type="radio" name="delivery-option" value="ditimbun" onchange="document.getElementById('delivery-option-error').classList.add('hidden')" class="peer sr-only">
+                                    <div class="h-full p-3.5 rounded-2xl border-2 border-slate-200 bg-slate-50/70 hover:border-lilac-300 peer-checked:border-lilac-400 peer-checked:bg-lilac-50 peer-focus-visible:ring-2 peer-focus-visible:ring-lilac-300 transition flex items-start gap-3">
+                                        <span class="text-2xl leading-none">📦</span>
+                                        <div class="min-w-0">
+                                            <div class="text-sm font-extrabold text-slate-800">Ditimbun</div>
+                                            <p class="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-relaxed">Barang disimpan dulu oleh admin, jadi <strong>tidak ada link checkout Shopee</strong> yang diberikan.</p>
+                                        </div>
+                                    </div>
+                                </label>
+                            </div>
+                            <p id="delivery-option-error" class="hidden text-[11px] font-bold text-rose-600">Pilih salah satu opsi barang dulu ya.</p>
+                        </fieldset>
+
+                        <label class="block cursor-pointer">
+                            <input type="file" id="proof-file-input" accept="image/*" onchange="previewProofFile(event)" class="sr-only">
+                            <div id="proof-dropzone" class="p-5 sm:p-6 rounded-3xl border-2 border-dashed border-lilac-300 bg-lilac-50/40 hover:bg-lilac-50 transition text-center space-y-2">
+                                <div id="proof-preview-container" class="hidden mb-3">
+                                    <img id="proof-preview-img" src="" alt="Preview Bukti" class="max-h-52 sm:max-h-56 mx-auto rounded-2xl shadow-md border-2 border-white">
+                                </div>
+                                <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-white text-lilac-500 flex items-center justify-center mx-auto shadow-xs">
+                                    <i data-lucide="upload-cloud" class="w-6 h-6"></i>
+                                </div>
+                                <div class="text-xs sm:text-sm font-extrabold text-slate-700 break-words" id="proof-file-label">
+                                    Klik untuk pilih gambar bukti pembayaran
+                                </div>
+                                <p class="text-[11px] sm:text-xs text-slate-400">Format JPG, PNG, atau WEBP (Screenshot M-Banking / E-Wallet)</p>
+                            </div>
+                        </label>
+
+                        <div>
+                            <label class="block text-xs font-bold text-slate-600 mb-1.5">Nama Pengirim / Catatan Pembayaran (Opsional)</label>
+                            <input 
+                                type="text" 
+                                id="proof-sender-note" 
+                                placeholder="Contoh: Transfer via QRIS / BCA a.n. Nisa" 
+                                class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-tosca-500 focus:bg-white outline-none text-sm font-medium"
+                            >
+                        </div>
+
+                        <button type="submit" id="submit-proof-btn" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-tosca-500 to-lilac-500 hover:from-tosca-600 hover:to-lilac-600 text-white font-extrabold text-sm shadow-lg shadow-tosca-200 transition flex items-center justify-center gap-2">
+                            <i data-lucide="send" class="w-4 h-4"></i>
+                            <span>Kirim Bukti Pembayaran</span>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== PAGE 4: QNA & CONTACT PERSON (HALAMAN KHUSUS) ==================== -->
+        <section id="page-help" class="hidden max-w-5xl mx-auto space-y-6 sm:space-y-8">
+            <div class="text-center max-w-2xl mx-auto">
+                <div class="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full bg-white border-2 border-lilac-200 text-[11px] sm:text-xs font-extrabold text-lilac-700 mb-3.5 sm:mb-4 shadow-sm tracking-wide max-w-full">
+                    <i data-lucide="help-circle" class="w-3.5 h-3.5 text-lilac-500 shrink-0"></i>
+                    <span class="truncate">PUSAT BANTUAN &amp; KONTAK RESMI</span>
+                </div>
+                <h1 class="font-display text-3xl sm:text-5xl font-black tracking-wide bg-gradient-to-r from-lilac-600 via-purple-500 to-tosca-500 bg-clip-text text-transparent pb-1 sm:pb-2">
+                    QnA &amp; Kontak PICIQUW
+                </h1>
+                <p class="text-slate-600 text-sm sm:text-base mt-1 font-medium leading-relaxed px-1">
+                    Temukan jawaban seputar pengiriman batch, denda keterlambatan, dan checkout Shopee, atau hubungi kanal resmi kami 💬✨
+                </p>
+            </div>
+
+            <!-- 1. QnA (Pertanyaan yang Sering Ditanyakan) -->
+            <div class="clean-card rounded-3xl p-5 sm:p-8 bg-white/95 space-y-4 sm:space-y-5">
+                <div class="space-y-1">
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-lilac-100 text-lilac-700 text-[11px] font-extrabold uppercase tracking-wider">
+                        <i data-lucide="book-open" class="w-3.5 h-3.5"></i>
+                        <span>Panduan Order</span>
+                    </span>
+                    <h2 class="font-display text-xl sm:text-2xl font-black text-slate-800">
+                        Pertanyaan yang Sering Ditanyakan (QnA) 💬
+                    </h2>
+                    <p class="text-xs sm:text-sm text-slate-500">
+                        Pilih kategori topik di bawah ini, lalu klik pertanyaan untuk membuka jawabannya.
+                    </p>
+                </div>
+
+                <!-- QnA Category Filter Pills -->
+                <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <button type="button" onclick="setQnaCategory('Batch & Pengiriman')" data-qna-cat="Batch & Pengiriman" class="qna-cat-pill px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-lilac-500 text-white shadow-xs transition">
+                        📦 Batch &amp; Pengiriman
+                    </button>
+                    <button type="button" onclick="setQnaCategory('Tagihan & Denda')" data-qna-cat="Tagihan & Denda" class="qna-cat-pill px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-50 text-slate-600 hover:bg-tosca-50 border border-slate-200 transition">
+                        💳 Tagihan &amp; Denda
+                    </button>
+                    <button type="button" onclick="setQnaCategory('Shopee & Layanan')" data-qna-cat="Shopee & Layanan" class="qna-cat-pill px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-50 text-slate-600 hover:bg-orange-50 border border-slate-200 transition">
+                        🛍️ Shopee &amp; Layanan
+                    </button>
+                </div>
+
+                <!-- QnA Accordion List -->
+                <div id="qna-accordion-list" class="space-y-2.5"></div>
+            </div>
+
+            <!-- 2. Contact Person & Sosial Media PICIQUW (LINE & X) -->
+            <div class="max-w-3xl mx-auto clean-card rounded-3xl p-5 sm:p-6 bg-gradient-to-br from-white via-lilac-50/40 to-tosca-50/40 space-y-4">
+                <div class="space-y-0.5">
+                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-tosca-100 text-tosca-700 text-[10px] font-extrabold uppercase tracking-wider">
+                        <i data-lucide="headphones" class="w-3 h-3"></i>
+                        <span>Official Channels</span>
+                    </span>
+                    <h2 class="font-display text-lg sm:text-xl font-black text-slate-800">
+                        Contact Person &amp; Sosial Media PICIQUW 📱
+                    </h2>
+                    <p class="text-xs text-slate-500">
+                        Hubungi akun resmi kami untuk konfirmasi kendala tagihan atau pantau update PO terbaru.
+                    </p>
+                </div>
+
+                <!-- Social Media & CP Cards Grid -->
+                <div id="social-contacts-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 items-stretch"></div>
+            </div>
+
+            <!-- Back to Home Button -->
+            <div class="text-center pt-1">
+                <button type="button" onclick="switchPage('home')" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white hover:bg-lilac-50 border-2 border-lilac-200 text-lilac-700 text-xs sm:text-sm font-extrabold shadow-xs transition">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                    <span>Kembali ke Beranda</span>
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer -->
+    <footer class="relative z-10 mt-auto py-6 sm:py-8 px-4 sm:px-8 border-t-2 border-lilac-100 bg-white/90 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4 text-xs text-slate-500 text-center sm:text-left">
+            <div class="space-y-1">
+                <p class="font-medium">© <span id="year"></span> <strong class="text-lilac-600 font-extrabold">PICIQUW</strong>. All rights reserved.</p>
+                <div id="footer-social-links" class="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 text-[11px] font-bold text-slate-400"></div>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-4 sm:gap-5">
+                <span class="flex items-center gap-2 text-slate-500 font-medium">
+                    <span id="sync-dot" class="w-2.5 h-2.5 rounded-full bg-tosca-400"></span>
+                    <span id="sync-label">Live Terhubung</span>
+                </span>
+                <button id="footer-admin-btn" onclick="openLoginModal()" class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-lilac-100 hover:bg-lilac-200 text-lilac-700 font-bold transition">
+                    <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+                    <span>Admin Access</span>
+                </button>
+            </div>
+        </div>
+    </footer>
+
+    <!-- ==================== MODALS ==================== -->
+
+    <!-- 1. Admin Login Modal -->
+    <div id="login-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 sm:p-7 shadow-2xl border-2 border-lilac-100">
+            <div class="flex items-center justify-between mb-5 sm:mb-6">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-lilac-100 to-tosca-100 flex items-center justify-center text-lilac-600">
+                        <i data-lucide="key-round" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-extrabold text-lg text-slate-800">Admin Access</h3>
+                        <p class="text-xs text-slate-400 font-medium">Khusus Owner PICIQUW</p>
+                    </div>
+                </div>
+                <button onclick="closeModal('login-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleAdminLogin(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Email Admin</label>
+                    <input type="email" id="admin-email-input" placeholder="admin@piciquw.com" required class="w-full px-4 py-3 rounded-2xl bg-lilac-50/70 border-2 border-lilac-200 focus:border-lilac-500 outline-none text-sm font-bold text-slate-800">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Password</label>
+                    <input type="password" id="admin-password-input" placeholder="••••••••" required class="w-full px-4 py-3 rounded-2xl bg-lilac-50/70 border-2 border-lilac-200 focus:border-lilac-500 outline-none text-sm font-bold text-slate-800">
+                </div>
+                <div id="login-error" class="hidden text-xs text-rose-600 font-bold text-center bg-rose-50 py-2.5 px-3 rounded-xl border border-rose-200">
+                    Email atau password salah!
+                </div>
+                <button type="submit" id="login-submit-btn" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white font-extrabold text-sm shadow-lg shadow-lilac-200 transition">
+                    Masuk ke Admin Mode
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- 2. Add / Edit Batch Modal -->
+    <div id="batch-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border-2 border-lilac-100 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-5 sm:mb-6">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-lilac-100 to-tosca-100 flex items-center justify-center text-tosca-600">
+                        <i data-lucide="package-plus" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 id="batch-modal-title" class="font-display font-extrabold text-lg text-slate-800">Tambah Batch Baru</h3>
+                        <p class="text-xs text-slate-400 font-medium">Update info status pengiriman untuk pembeli</p>
+                    </div>
+                </div>
+                <button onclick="closeModal('batch-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleSaveBatch(event)" class="space-y-5">
+                <input type="hidden" id="edit-batch-id">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-2">Negara</label>
+                        <select id="batch-country" class="w-full px-4 py-3 rounded-2xl bg-lilac-50/50 border-2 border-lilac-200 focus:border-lilac-500 outline-none text-sm font-bold text-slate-700">
+                            <option value="KR">Batch KR (Korea)</option>
+                            <option value="CH">Batch CH (China)</option>
+                            <option value="JP">Batch JP (Jepang)</option>
+                            <option value="THAI">Batch THAI (Thailand)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-2">Nama / Nomor Batch</label>
+                        <input type="text" id="batch-name" placeholder="Contoh: Batch 1" required class="w-full px-4 py-3 rounded-2xl bg-lilac-50/50 border-2 border-lilac-200 focus:border-lilac-500 outline-none text-sm font-bold text-slate-700">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-2">Status Terkini (7 Tahap)</label>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="batch-status" value="Pre-order (PO)" class="peer sr-only" checked>
+                            <div class="p-3 rounded-2xl border-2 border-slate-100 bg-slate-50/60 peer-checked:border-pink-400 peer-checked:bg-pink-50 transition flex items-center gap-2.5">
+                                <span class="text-xl">🛍️</span>
+                                <div>
+                                    <div class="text-xs font-extrabold text-slate-800 [input:checked+div_&]:text-pink-700">1. Pre-order (PO)</div>
+                                    <div class="text-[11px] text-slate-400">Open / Proses PO</div>
+                                </div>
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="batch-status" value="Shipping" class="peer sr-only">
+                            <div class="p-3 rounded-2xl border-2 border-slate-100 bg-slate-50/60 peer-checked:border-amber-400 peer-checked:bg-amber-50 transition flex items-center gap-2.5">
+                                <span class="text-xl">🚚</span>
+                                <div>
+                                    <div class="text-xs font-extrabold text-slate-800 [input:checked+div_&]:text-amber-700">2. Shipping</div>
+                                    <div class="text-[11px] text-slate-400">Kirim ke WH Luar</div>
+                                </div>
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="batch-status" value="WH Luar" class="peer sr-only">
+                            <div class="p-3 rounded-2xl border-2 border-slate-100 bg-slate-50/60 peer-checked:border-lilac-400 peer-checked:bg-lilac-50 transition flex items-center gap-2.5">
+                                <span class="text-xl">🏢</span>
+                                <div>
+                                    <div class="text-xs font-extrabold text-slate-800 [input:checked+div_&]:text-lilac-700">3. WH Luar</div>
+                                    <div class="text-[11px] text-slate-400">Di Gudang Luar</div>
+                                </div>
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="batch-status" value="OTW INA" class="peer sr-only">
+                            <div class="p-3 rounded-2xl border-2 border-slate-100 bg-slate-50/60 peer-checked:border-tosca-400 peer-checked:bg-tosca-50 transition flex items-center gap-2.5">
+                                <span class="text-xl">✈️</span>
+                                <div>
+                                    <div class="text-xs font-extrabold text-slate-800 [input:checked+div_&]:text-tosca-700">4. OTW INA</div>
+                                    <div class="text-[11px] text-slate-400">Menuju Indonesia</div>
+                                </div>
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="batch-status" value="WH INA" class="peer sr-only">
+                            <div class="p-3 rounded-2xl border-2 border-slate-100 bg-slate-50/60 peer-checked:border-sky-400 peer-checked:bg-sky-50 transition flex items-center gap-2.5">
+                                <span class="text-xl">🏠</span>
+                                <div>
+                                    <div class="text-xs font-extrabold text-slate-800 [input:checked+div_&]:text-sky-700">5. WH INA</div>
+                                    <div class="text-[11px] text-slate-400">Tiba di Gudang INA</div>
+                                </div>
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="batch-status" value="Pelunasan" class="peer sr-only">
+                            <div class="p-3 rounded-2xl border-2 border-slate-100 bg-slate-50/60 peer-checked:border-orange-400 peer-checked:bg-orange-50 transition flex items-center gap-2.5">
+                                <span class="text-xl">💳</span>
+                                <div>
+                                    <div class="text-xs font-extrabold text-slate-800 [input:checked+div_&]:text-orange-700">6. Pelunasan</div>
+                                    <div class="text-[11px] text-slate-400">Tahap Pelunasan</div>
+                                </div>
+                            </div>
+                        </label>
+                        <label class="cursor-pointer sm:col-span-2">
+                            <input type="radio" name="batch-status" value="Done" class="peer sr-only">
+                            <div class="p-3 rounded-2xl border-2 border-slate-100 bg-slate-50/60 peer-checked:border-emerald-400 peer-checked:bg-emerald-50 transition flex items-center gap-2.5">
+                                <span class="text-xl">🎉</span>
+                                <div>
+                                    <div class="text-xs font-extrabold text-slate-800 [input:checked+div_&]:text-emerald-700">7. Done</div>
+                                    <div class="text-[11px] text-slate-400">Batch Selesai &amp; Terkirim</div>
+                                </div>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-2">Catatan / Update Publik (Opsional)</label>
+                    <textarea id="batch-note" rows="3" placeholder="Contoh: Paket sudah tiba di WH INA, silakan cek kode tagihan untuk pelunasan..." class="w-full px-4 py-3 rounded-2xl bg-lilac-50/50 border-2 border-lilac-200 focus:border-lilac-500 outline-none text-sm text-slate-700 resize-none leading-relaxed"></textarea>
+                </div>
+
+                <div class="flex items-center gap-3 pt-2">
+                    <button type="button" onclick="closeModal('batch-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
+                    <button type="submit" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white font-extrabold text-sm shadow-md shadow-lilac-200 transition">Simpan Batch</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 3. Create / Edit Customer Invoice Modal (Admin) -->
+    <div id="invoice-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border-2 border-lilac-100 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-5 sm:mb-6">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-tosca-100 to-lilac-100 flex items-center justify-center text-lilac-600">
+                        <i data-lucide="receipt" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 id="invoice-modal-title" class="font-display font-extrabold text-lg text-slate-800">Buat Kode Tagihan Baru</h3>
+                        <p class="text-xs text-slate-400 font-medium">Denda Rp 2.000/hari aktif setelah lewat 3 hari dari input</p>
+                    </div>
+                </div>
+                <button onclick="closeModal('invoice-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleSaveInvoice(event)" class="space-y-4">
+                <input type="hidden" id="edit-invoice-id">
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Kode Tagihan (Unik)</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="inv-code-input" placeholder="PCQ-7K4M-X9QA" required class="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-lilac-50/70 border-2 border-lilac-200 focus:border-lilac-500 outline-none text-sm font-black uppercase tracking-wider text-slate-800">
+                        <button type="button" onclick="generateRandomInvoiceCode()" class="px-4 py-3 rounded-2xl bg-tosca-100 hover:bg-tosca-200 text-tosca-700 text-xs font-extrabold transition shrink-0">
+                            Acak Kode
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Nama Customer</label>
+                        <input type="text" id="inv-customer-input" placeholder="Contoh: Nisa (@nisa_kr)" required class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-bold text-slate-800">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Batch / Negara</label>
+                        <input type="text" id="inv-batch-input" placeholder="Contoh: Batch KR - Batch 1" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-bold text-slate-800">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Tagihan Awal (Rp)</label>
+                        <input type="number" id="inv-amount-input" min="0" step="100" placeholder="150000" required class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-extrabold text-slate-800">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Status Tagihan</label>
+                        <select id="inv-status-input" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-bold text-slate-800">
+                            <option value="Belum Bayar">💳 Belum Bayar</option>
+                            <option value="Menunggu Verifikasi">⏳ Menunggu Verifikasi</option>
+                            <option value="Lunas">✅ Lunas</option>
+                            <option value="Bukti Ditolak">⚠️ Bukti Ditolak</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Waktu Input Tagihan (Acuan 3 Hari Bebas Denda)</label>
+                    <input type="datetime-local" id="inv-created-at-input" required class="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs sm:text-sm font-bold text-slate-700">
+                    <p class="text-[11px] text-slate-400 mt-1">Jika lewat 3 hari dari waktu ini dan belum diset Lunas, otomatis kena denda Rp 2.000/hari.</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Rincian Pesanan / Item</label>
+                    <textarea id="inv-items-input" rows="3" required placeholder="Contoh:&#10;- 1x Album Photobook Ver. A (Rp 120.000)&#10;- EMS & Tax Sharing (Rp 30.000)" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm text-slate-700 resize-none leading-relaxed"></textarea>
+                </div>
+
+                <!-- Opsi Barang Customer -->
+                <div>
+                    <label for="inv-delivery-option-input" class="block text-xs font-bold text-slate-600 mb-1.5">Opsi Barang Customer</label>
+                    <select id="inv-delivery-option-input" onchange="toggleInvoiceShopeeLinkVisibility()" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-bold text-slate-800">
+                        <option value="">❔ Belum dipilih customer</option>
+                        <option value="co_shopee">🛍️ CO Shopee (kirim link checkout)</option>
+                        <option value="ditimbun">📦 Ditimbun (tanpa link Shopee)</option>
+                    </select>
+                    <p class="text-[11px] text-slate-400 mt-1">Terisi otomatis saat customer mengirim bukti bayar. Ubah manual jika perlu.</p>
+                </div>
+
+                <!-- Shopee Checkout Packing Link Input -->
+                <div id="inv-shopee-link-wrap" class="p-4 rounded-2xl bg-orange-50/70 border border-orange-200 space-y-1.5">
+                    <label class="block text-xs font-extrabold text-orange-800 flex items-center gap-1.5">
+                        <i data-lucide="shopping-bag" class="w-3.5 h-3.5 text-orange-600"></i>
+                        <span>Link Checkout Packing Shopee (Khusus Customer Ini)</span>
+                    </label>
+                    <input type="text" id="inv-shopee-link-input" placeholder="https://shopee.co.id/..." class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-orange-200 focus:border-orange-500 outline-none text-xs sm:text-sm font-medium text-slate-700">
+                    <p class="text-[11px] text-orange-700">Link ini otomatis tampil di halaman customer hanya setelah status <strong>Lunas</strong> dan customer memilih <strong>CO Shopee</strong>.</p>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Catatan untuk Customer (Opsional)</label>
+                    <input type="text" id="inv-note-input" placeholder="Contoh: Pelunasan maksimal 3 hari sejak tagihan dikirim" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm text-slate-700">
+                </div>
+
+                <div class="flex items-center gap-3 pt-2">
+                    <button type="button" onclick="closeModal('invoice-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
+                    <button type="submit" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white font-extrabold text-sm shadow-md shadow-lilac-200 transition">Simpan Tagihan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 3B. Confirm Lunas Modal -->
+    <div id="confirm-lunas-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border-2 border-tosca-200">
+            <div class="flex items-center justify-between mb-5">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-tosca-100 text-tosca-600 flex items-center justify-center">
+                        <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-extrabold text-lg text-slate-800">Konfirmasi Lunas</h3>
+                        <p class="text-xs text-slate-400 font-medium" id="lunas-modal-subtitle">PCQ-0000 &bull; Customer</p>
+                    </div>
+                </div>
+                <button onclick="closeModal('confirm-lunas-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleConfirmLunasSubmit(event)" class="space-y-4">
+                <input type="hidden" id="lunas-invoice-id">
+
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                    <div class="flex items-center justify-between text-slate-600">
+                        <span>Tagihan Awal</span>
+                        <span id="lunas-base-amount" class="font-bold text-slate-800">Rp 0</span>
+                    </div>
+                    <div class="flex items-center justify-between text-slate-600">
+                        <span id="lunas-penalty-label">Denda Keterlambatan (0 hari)</span>
+                        <span id="lunas-penalty-amount" class="font-bold text-rose-600">Rp 0</span>
+                    </div>
+                    <div class="pt-2 border-t border-slate-200 flex items-center justify-between text-sm">
+                        <span class="font-extrabold text-slate-800">Total Final Lunas</span>
+                        <span id="lunas-total-amount" class="font-display font-black text-base text-tosca-700">Rp 0</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400">Perhitungan denda otomatis berhenti saat tombol Set Lunas diklik.</p>
+                </div>
+
+                <div class="space-y-2">
+                    <label for="lunas-delivery-option-input" class="block text-xs font-extrabold text-slate-700">Opsi Barang Customer</label>
+                    <select id="lunas-delivery-option-input" onchange="toggleLunasShopeeVisibility()" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-tosca-500 outline-none text-sm font-bold text-slate-800">
+                        <option value="">❔ Belum dipilih customer</option>
+                        <option value="co_shopee">🛍️ CO Shopee — kirim link checkout</option>
+                        <option value="ditimbun">📦 Ditimbun — tanpa link Shopee</option>
+                    </select>
+                    <p class="text-[11px] text-slate-400">Terisi otomatis dari pilihan customer saat kirim bukti bayar. Bisa diubah jika perlu.</p>
+                </div>
+
+                <div id="lunas-stockpile-note" class="hidden p-3.5 rounded-2xl bg-lilac-50 border border-lilac-200 text-[11px] sm:text-xs text-lilac-800 leading-relaxed">
+                    📦 Customer memilih <strong>Ditimbun</strong>. Tidak ada link checkout Shopee yang dikirim, customer hanya melihat status <strong>Lunas</strong>.
+                </div>
+
+                <div id="lunas-shopee-wrap" class="p-4 rounded-2xl bg-orange-50/80 border border-orange-200 space-y-2">
+                    <label for="lunas-shopee-link-input" class="block text-xs font-extrabold text-orange-800 flex items-center gap-1.5">
+                        <i data-lucide="shopping-bag" class="w-4 h-4 text-orange-600"></i>
+                        <span>Link Checkout Packing Shopee</span>
+                    </label>
+                    <input 
+                        type="text" 
+                        id="lunas-shopee-link-input" 
+                        placeholder="https://shopee.co.id/..." 
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-orange-200 focus:border-orange-500 outline-none text-xs sm:text-sm font-medium text-slate-800"
+                    >
+                    <p class="text-[11px] text-orange-700 leading-relaxed">
+                        Tempel link checkout packing Shopee khusus untuk customer ini (bisa juga dikosongkan dulu dan diisi nanti lewat tombol <strong>Edit</strong>).
+                    </p>
+                </div>
+
+                <div class="flex items-center gap-3 pt-2">
+                    <button type="button" onclick="closeModal('confirm-lunas-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
+                    <button type="submit" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-tosca-500 to-emerald-500 hover:from-tosca-600 hover:to-emerald-600 text-white font-extrabold text-sm shadow-md shadow-tosca-200 transition">
+                        ✅ Set Lunas &amp; Simpan
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 3C. Export Laporan Tagihan & Denda Modal -->
+    <div id="export-report-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border-2 border-emerald-200">
+            <div class="flex items-center justify-between mb-5">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
+                        <i data-lucide="file-spreadsheet" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-extrabold text-lg text-slate-800">Export Laporan Tagihan</h3>
+                        <p class="text-xs text-slate-400 font-medium">Unduh rekap tagihan &amp; denda customer PICIQUW</p>
+                    </div>
+                </div>
+                <button onclick="closeModal('export-report-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="space-y-4">
+                <div class="space-y-2">
+                    <label class="block text-xs font-extrabold text-slate-600">Pilih Cakupan Data</label>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="export-scope" value="ALL" class="peer sr-only" checked onchange="updateExportModalSummary()">
+                            <div class="p-3 rounded-2xl border-2 border-slate-200 bg-slate-50/70 peer-checked:border-emerald-500 peer-checked:bg-emerald-50 transition">
+                                <div class="text-xs font-extrabold text-slate-800 [input:checked+div_&]:text-emerald-800">Semua Tagihan</div>
+                                <div id="export-all-count-label" class="text-[11px] text-slate-500 mt-0.5">0 data</div>
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="export-scope" value="FILTERED" class="peer sr-only" onchange="updateExportModalSummary()">
+                            <div class="p-3 rounded-2xl border-2 border-slate-200 bg-slate-50/70 peer-checked:border-lilac-500 peer-checked:bg-lilac-50 transition">
+                                <div class="text-xs font-extrabold text-slate-800 [input:checked+div_&]:text-lilac-800">Sesuai Filter Aktif</div>
+                                <div id="export-filtered-count-label" class="text-[11px] text-slate-500 mt-0.5">0 data</div>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                    <div class="flex items-center justify-between text-slate-600">
+                        <span>Jumlah Tagihan</span>
+                        <span id="export-sum-count" class="font-extrabold text-slate-800">0 tagihan</span>
+                    </div>
+                    <div class="flex items-center justify-between text-slate-600">
+                        <span>Total Tagihan Awal</span>
+                        <span id="export-sum-base" class="font-bold text-slate-800">Rp 0</span>
+                    </div>
+                    <div class="flex items-center justify-between text-slate-600">
+                        <span>Total Denda Keterlambatan</span>
+                        <span id="export-sum-penalty" class="font-bold text-rose-600">Rp 0</span>
+                    </div>
+                    <div class="pt-2 border-t border-slate-200 flex items-center justify-between text-sm">
+                        <span class="font-extrabold text-slate-800">Total Keseluruhan</span>
+                        <span id="export-sum-total" class="font-display font-black text-base text-emerald-700">Rp 0</span>
+                    </div>
+                </div>
+
+                <p class="text-[11px] text-slate-500 leading-relaxed">
+                    File laporan mencakup rincian pesanan, status bayar, hari terlambat, denda Rp 2.000/hari, link Shopee, dan baris rekap total di bagian akhir.
+                </p>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <button type="button" onclick="exportInvoicesToCSV()" class="py-3.5 px-4 rounded-2xl bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs sm:text-sm shadow-sm transition flex items-center justify-center gap-2">
+                        <i data-lucide="file-text" class="w-4 h-4"></i>
+                        <span>Download CSV (.csv)</span>
+                    </button>
+                    <button type="button" onclick="exportInvoicesToExcel()" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-tosca-500 hover:from-emerald-600 hover:to-tosca-600 text-white font-extrabold text-xs sm:text-sm shadow-md shadow-emerald-200 transition flex items-center justify-center gap-2">
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                        <span>Download Excel (.xlsx)</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. Payment Methods & QRIS Settings Modal -->
+    <div id="payment-settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border-2 border-lilac-100 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-5 sm:mb-6">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-tosca-100 text-tosca-600 flex items-center justify-center">
+                        <i data-lucide="qr-code" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-extrabold text-lg text-slate-800">Atur QRIS &amp; Rekening</h3>
+                        <p class="text-xs text-slate-400 font-medium">Tampil di halaman Cek Tagihan Customer</p>
+                    </div>
+                </div>
+                <button onclick="closeModal('payment-settings-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleSavePaymentSettings(event)" class="space-y-5">
+                <div class="p-4 rounded-2xl bg-lilac-50/70 border border-lilac-200 space-y-3">
+                    <label class="block text-xs font-extrabold text-lilac-700">1. Gambar QRIS PICIQUW</label>
+                    <div class="flex items-center gap-4">
+                        <img id="admin-qris-preview" src="" alt="Preview QRIS" class="w-20 h-20 rounded-xl object-contain bg-white border border-lilac-200 hidden">
+                        <div class="flex-1 min-w-0 space-y-2">
+                            <input type="file" id="admin-qris-file" accept="image/*" onchange="handleUploadAdminQris(event)" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-lilac-600 file:text-white hover:file:bg-lilac-700 cursor-pointer">
+                            <input type="url" id="admin-qris-url" placeholder="Atau tempel link gambar QRIS (https://...)" oninput="syncAdminQrisPreview()" class="w-full px-3.5 py-2 rounded-xl bg-white border border-lilac-200 text-xs outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <label class="block text-xs font-extrabold text-slate-700">2. Rekening Bank / E-Wallet Lainnya</label>
+                        <button type="button" onclick="addPaymentMethodRow()" class="px-3 py-1.5 rounded-xl bg-tosca-100 hover:bg-tosca-200 text-tosca-700 text-xs font-extrabold transition flex items-center gap-1">
+                            <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Metode
+                        </button>
+                    </div>
+                    <div id="admin-payment-methods-list" class="space-y-2.5"></div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Catatan Tambahan Pembayaran (Gunakan awalan <span class="text-rose-600 font-extrabold">NOTES:</span> untuk kotak merah)</label>
+                    <textarea id="admin-payment-note" rows="3" placeholder="Contoh:&#10;Pastikan nominal sesuai total tagihan sebelum upload bukti.&#10;NOTES: UNTUK PEMBAYARAN LEWAT QRIS MAKSIMAL 200K YA GUYS !!!!" class="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs sm:text-sm leading-relaxed"></textarea>
+                </div>
+
+                <div class="flex items-center gap-3 pt-2">
+                    <button type="button" onclick="closeModal('payment-settings-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
+                    <button type="submit" id="save-payment-settings-btn" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white font-extrabold text-sm shadow-md shadow-lilac-200 transition">Simpan Pengaturan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 5. Delete Confirmation Modal -->
+    <div id="delete-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 sm:p-7 shadow-2xl border-2 border-rose-100 text-center">
+            <div class="w-14 h-14 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-4">
+                <i data-lucide="trash-2" class="w-7 h-7"></i>
+            </div>
+            <h3 class="font-display font-extrabold text-lg text-slate-800">Hapus Data Ini?</h3>
+            <p class="text-sm text-slate-500 mt-2 mb-6 leading-relaxed" id="delete-modal-desc">
+                Data yang dihapus tidak dapat dikembalikan.
+            </p>
+            <div class="flex items-center gap-3">
+                <button onclick="closeModal('delete-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
+                <button id="confirm-delete-btn" class="flex-1 py-3 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white font-extrabold text-sm shadow-md shadow-rose-200 transition">Ya, Hapus</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 6. Admin Country Settings Modal -->
+    <div id="settings-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 shadow-2xl border-2 border-lilac-100">
+            <div class="flex items-center justify-between mb-5 sm:mb-6">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-lilac-100 text-lilac-600 flex items-center justify-center">
+                        <i data-lucide="sliders" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-extrabold text-lg text-slate-800">Pengaturan Negara</h3>
+                        <p class="text-xs text-slate-400 font-medium">Atur menu negara Aktif / Coming Soon</p>
+                    </div>
+                </div>
+                <button onclick="closeModal('settings-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="space-y-2.5" id="settings-country-list"></div>
+        </div>
+    </div>
+
+    <!-- 7. Image Lightbox Preview Modal -->
+    <div id="lightbox-modal" onclick="closeModal('lightbox-modal')" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/75 backdrop-blur-xs">
+        <div onclick="event.stopPropagation()" class="bg-white rounded-3xl max-w-lg w-full p-4 sm:p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <h4 id="lightbox-title" class="font-display font-extrabold text-base text-slate-800">Preview Gambar</h4>
+                <button onclick="closeModal('lightbox-modal')" class="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <img id="lightbox-img" src="" alt="Preview" class="max-h-[70vh] w-auto mx-auto rounded-2xl border border-slate-100">
+        </div>
+    </div>
+
+    <!-- App & Supabase Logic -->
+    <script src="js/content.js" defer></script>
+    <script src="js/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,2075 @@
+let state = {
+    currentPage: 'home',
+    selectedCountry: 'KR',
+    statusFilter: 'ALL',
+    qnaCategory: 'Batch & Pengiriman',
+    openQnaIndex: -1,
+    user: null,
+    comingSoonMap: { KR: false, CH: false, JP: true, THAI: true },
+    batches: [],
+    invoices: [],
+    adminInvoiceFilter: 'ALL',
+    activeCustomerInvoice: null,
+    formInvoiceKey: null,
+    serverOffsetMs: 0,
+    selectedProofFile: null,
+    paymentSettings: {
+        qris_url: '',
+        payment_methods: [
+            { label: 'BCA', number: '1234567890', holder: 'PICIQUW' },
+            { label: 'DANA / GoPay', number: '081234567890', holder: 'PICIQUW' }
+        ],
+        payment_note: 'Pastikan nominal transfer sesuai dengan total tagihan agar proses verifikasi lebih cepat ✨'
+    }
+};
+
+let sb = null;
+let countdownInterval = null;
+
+// Kalau yang ditempel di config.js adalah alamat REST ("https://xxxx.supabase.co/rest/v1/"),
+// ambil bagian utamanya saja ("https://xxxx.supabase.co") supaya login, storage, dan realtime tidak 404.
+function normalizeSupabaseUrl(raw) {
+    try { return new URL(String(raw).trim()).origin; } catch (_) { return raw; }
+}
+
+function isAuthorizedAdmin(user) {
+    return Boolean(user && user.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase());
+}
+
+async function initApp() {
+    document.getElementById('year').textContent = new Date().getFullYear();
+    renderQnaSection();
+    renderSocialContacts();
+    lucide.createIcons();
+
+    sb = window.supabase.createClient(normalizeSupabaseUrl(SUPABASE_URL), SUPABASE_ANON_KEY);
+    await syncServerTime();
+
+    const { data: { session } } = await sb.auth.getSession();
+    state.user = isAuthorizedAdmin(session?.user) ? session.user : null;
+
+    sb.auth.onAuthStateChange((_event, session) => {
+        state.user = isAuthorizedAdmin(session?.user) ? session.user : null;
+        renderAll();
+    });
+
+    await fetchAllData();
+    setupRealtimeSubscriptions();
+    startCountdownTicker();
+    startInvoicePolling();
+
+    const params = new URLSearchParams(window.location.search);
+    const kodeParam = params.get('kode');
+    const pageParam = params.get('page');
+
+    if (kodeParam) {
+        switchPage('billing');
+        document.getElementById('customer-invoice-code').value = kodeParam.toUpperCase();
+        await lookupInvoiceByCode(kodeParam.toUpperCase());
+    } else if (pageParam === 'tracker' || pageParam === 'billing' || pageParam === 'help') {
+        switchPage(pageParam);
+    } else if (pageParam === 'qna') {
+        switchPage('help');
+    } else {
+        switchPage('home');
+    }
+}
+
+async function fetchAllData() {
+    if (!sb) return;
+    try {
+        const [batchesRes, settingsRes, paymentRes] = await Promise.all([
+            sb.from('batches').select('*'),
+            sb.from('country_settings').select('*'),
+            sb.from('payment_settings').select('*').eq('id', 'default').maybeSingle()
+        ]);
+
+        if (batchesRes.data) {
+            state.batches = batchesRes.data.sort((a, b) =>
+                a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+            );
+        }
+        if (settingsRes.data) {
+            settingsRes.data.forEach(row => {
+                state.comingSoonMap[row.country] = row.coming_soon;
+            });
+        }
+        if (paymentRes.data) {
+            state.paymentSettings = {
+                qris_url: paymentRes.data.qris_url || '',
+                payment_methods: Array.isArray(paymentRes.data.payment_methods) ? paymentRes.data.payment_methods : [],
+                payment_note: paymentRes.data.payment_note || ''
+            };
+        }
+
+        if (state.user) {
+            const invRes = await sb.from('invoices').select('*').order('created_at', { ascending: false });
+            if (invRes.data) state.invoices = invRes.data;
+        }
+
+        if (state.activeCustomerInvoice) {
+            const codeToRefresh = state.activeCustomerInvoice.invoice_code;
+            if (state.user) {
+                const fresh = await sb.from('invoices').select('*').eq('invoice_code', codeToRefresh).maybeSingle();
+                if (fresh.data) {
+                    state.activeCustomerInvoice = fresh.data;
+                    renderCustomerInvoiceResult();
+                }
+            } else {
+                const { data: rpcData } = await sb.rpc('get_customer_invoice', { p_code: codeToRefresh });
+                const freshRow = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+                if (freshRow) {
+                    state.activeCustomerInvoice = freshRow;
+                    renderCustomerInvoiceResult();
+                }
+            }
+        }
+    } catch (err) {
+        console.error('Fetch error:', err);
+    } finally {
+        document.getElementById('loading-state').classList.add('hidden');
+        renderAll();
+    }
+}
+
+function setupRealtimeSubscriptions() {
+    if (!sb) return;
+    sb.channel('piciquw-all-realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'batches' }, () => fetchAllData())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'country_settings' }, () => fetchAllData())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => fetchAllData())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_settings' }, () => fetchAllData())
+        .subscribe();
+}
+
+// ==================== QNA & SOCIAL CONTACTS RENDERING ====================
+function setQnaCategory(category) {
+    state.qnaCategory = category;
+    state.openQnaIndex = -1;
+    document.querySelectorAll('.qna-cat-pill').forEach(btn => {
+        btn.className = btn.dataset.qnaCat === category
+            ? 'qna-cat-pill px-3.5 py-1.5 rounded-xl text-xs font-extrabold bg-lilac-500 text-white shadow-xs transition'
+            : 'qna-cat-pill px-3.5 py-1.5 rounded-xl text-xs font-bold bg-slate-50 text-slate-600 hover:bg-lilac-50 border border-slate-200 transition';
+    });
+    renderQnaSection();
+}
+
+function toggleQnaItem(idx) {
+    state.openQnaIndex = state.openQnaIndex === idx ? -1 : idx;
+    renderQnaSection();
+}
+
+function renderQnaSection() {
+    const container = document.getElementById('qna-accordion-list');
+    if (!container) return;
+
+    const filtered = PICIQUW_QNA.filter(item => item.category === state.qnaCategory);
+
+    container.innerHTML = filtered.map((item, idx) => {
+        const isOpen = state.openQnaIndex === idx;
+        return `
+            <div class="rounded-2xl border-2 transition-all ${isOpen ? 'border-lilac-300 bg-lilac-50/40' : 'border-slate-100 bg-slate-50/60 hover:border-lilac-200'}">
+                <button 
+                    type="button" 
+                    onclick="toggleQnaItem(${idx})"
+                    aria-expanded="${isOpen}"
+                    class="w-full p-3.5 sm:p-4 text-left flex items-center justify-between gap-3"
+                >
+                    <h3 class="font-display font-extrabold text-xs sm:text-sm text-slate-800 leading-snug">
+                        ${escapeHtml(item.question)}
+                    </h3>
+                    <span class="w-7 h-7 rounded-xl bg-white border border-slate-200 text-slate-500 flex items-center justify-center shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180 text-lilac-600 border-lilac-300' : ''}">
+                        <i data-lucide="chevron-down" class="w-4 h-4"></i>
+                    </span>
+                </button>
+                ${isOpen ? `
+                    <div class="px-3.5 sm:px-4 pb-3.5 sm:pb-4 pt-0 text-xs sm:text-sm text-slate-600 leading-relaxed border-t border-lilac-100/80">
+                        <div class="pt-2.5">${item.answer}</div>
+                    </div>
+                ` : ''}
+            </div>
+        `;
+    }).join('');
+
+    lucide.createIcons();
+}
+
+function renderSocialContacts() {
+    const grid = document.getElementById('social-contacts-grid');
+    const footerLinks = document.getElementById('footer-social-links');
+
+    if (grid) {
+        grid.innerHTML = PICIQUW_SOCIALS.map(soc => `
+            <div class="p-4 rounded-2xl bg-white border-2 border-lilac-100 hover:border-tosca-300 shadow-xs transition flex flex-col justify-between gap-3 h-full">
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-9 h-9 rounded-xl ${soc.accentBg} flex items-center justify-center shrink-0">
+                                ${soc.svgIcon}
+                            </div>
+                            <div class="min-w-0">
+                                <h3 class="font-display font-black text-sm sm:text-base text-slate-800 leading-tight">${escapeHtml(soc.platform)}</h3>
+                                <div class="text-xs font-extrabold text-lilac-700 truncate">${escapeHtml(soc.handle)}</div>
+                            </div>
+                        </div>
+                        <span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[9px] font-extrabold uppercase tracking-wider shrink-0">
+                            ${escapeHtml(soc.badge)}
+                        </span>
+                    </div>
+
+                    <p class="text-xs text-slate-500 leading-relaxed">
+                        ${escapeHtml(soc.desc)}
+                    </p>
+                </div>
+
+                <div class="flex items-center gap-1.5 pt-0.5">
+                    <a 
+                        href="${escapeHtml(soc.url)}" 
+                        target="_blank" 
+                        rel="noopener noreferrer" 
+                        class="flex-1 py-2 px-3 rounded-xl ${soc.btnBg} text-xs font-extrabold transition flex items-center justify-center gap-1.5 shadow-xs"
+                    >
+                        <span>Buka ${escapeHtml(soc.shortName)}</span>
+                        <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                    </a>
+                    <button 
+                        type="button" 
+                        onclick="copyText('${escapeHtml(soc.copyValue)}', '${escapeHtml(soc.platform)} (${escapeHtml(soc.copyValue)}) disalin!')" 
+                        title="Salin ${escapeHtml(soc.copyValue)}"
+                        class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition shrink-0"
+                    >
+                        <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                    </button>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    if (footerLinks) {
+        footerLinks.innerHTML = PICIQUW_SOCIALS.map(soc => `
+            <a href="${escapeHtml(soc.url)}" target="_blank" rel="noopener noreferrer" class="hover:text-lilac-600 transition">
+                ${escapeHtml(soc.shortName)}
+            </a>
+        `).join('<span>&bull;</span>');
+    }
+}
+
+// ==================== LIVE COUNTDOWN & PENALTY ENGINE ====================
+function getRemainingParts(deadlineMs, nowMs = serverNow()) {
+    const diff = Math.max(0, deadlineMs - nowMs);
+    const days = Math.floor(diff / DAY_IN_MS);
+    const hours = Math.floor((diff % DAY_IN_MS) / (60 * 60 * 1000));
+    const minutes = Math.floor((diff % (60 * 60 * 1000)) / (60 * 1000));
+    const seconds = Math.floor((diff % (60 * 1000)) / 1000);
+    return { diff, days, hours, minutes, seconds };
+}
+
+// ==================== AUTO-REFRESH TAGIHAN CUSTOMER ====================
+// Customer umumnya tidak menerima event realtime (tabel invoices dibatasi RLS),
+// jadi tagihan yang sedang dibuka dicek ulang berkala lewat RPC. Dengan begitu status Lunas
+// dan link Shopee muncul sendiri setelah admin memverifikasi.
+let invoicePollInterval = null;
+
+function startInvoicePolling() {
+    if (invoicePollInterval) clearInterval(invoicePollInterval);
+    invoicePollInterval = setInterval(refreshActiveCustomerInvoice, 15000);
+}
+
+async function refreshActiveCustomerInvoice() {
+    const inv = state.activeCustomerInvoice;
+    if (!sb || !inv || state.user || state.currentPage !== 'billing' || document.hidden) return;
+
+    const waitingForLink = inv.status === 'Lunas' && inv.delivery_option !== 'ditimbun' && !inv.shopee_link;
+    if (inv.status === 'Lunas' && !waitingForLink) return;
+
+    try {
+        const { data, error } = await sb.rpc('get_customer_invoice', { p_code: inv.invoice_code });
+        if (error) return;
+        const fresh = Array.isArray(data) ? data[0] : data;
+        if (!fresh || !state.activeCustomerInvoice || state.activeCustomerInvoice.invoice_code !== fresh.invoice_code) return;
+
+        const watched = ['status', 'delivery_option', 'shopee_link', 'proof_url', 'admin_note', 'amount', 'lunas_at'];
+        const changed = watched.some(k => (fresh[k] ?? null) !== (inv[k] ?? null));
+        if (!changed) return;
+
+        state.activeCustomerInvoice = fresh;
+        renderCustomerInvoiceResult();
+
+        if (inv.status !== 'Lunas' && fresh.status === 'Lunas') {
+            showToast('Pembayaranmu sudah dikonfirmasi Lunas! ✨');
+        } else if (inv.status === 'Lunas' && !inv.shopee_link && fresh.shopee_link) {
+            showToast('Link checkout packing Shopee sudah tersedia!');
+        }
+    } catch (err) {
+        console.error('Refresh tagihan error:', err);
+    }
+}
+
+function startCountdownTicker() {
+    if (countdownInterval) clearInterval(countdownInterval);
+    countdownInterval = setInterval(() => {
+        const nowMs = serverNow();
+
+        const inv = state.activeCustomerInvoice;
+        if (inv && inv.status !== 'Lunas') {
+            const startMs = inv.created_at ? new Date(inv.created_at).getTime() : nowMs;
+            const deadlineMs = startMs + GRACE_PERIOD_DAYS * DAY_IN_MS;
+            const graceVisible = !document.getElementById('inv-grace-info-box').classList.contains('hidden');
+
+            if (graceVisible) {
+                if (nowMs >= deadlineMs) {
+                    renderCustomerInvoiceResult();
+                } else {
+                    updateCustomerCountdownDOM(deadlineMs, nowMs);
+                }
+            }
+        }
+
+        if (state.user) {
+            document.querySelectorAll('[data-admin-cd-deadline]').forEach(el => {
+                const dl = Number(el.dataset.adminCdDeadline);
+                if (!dl) return;
+                if (nowMs >= dl) {
+                    renderAdminInvoices();
+                } else {
+                    const p = getRemainingParts(dl, nowMs);
+                    el.textContent = `⏳ Sisa ${p.days}h ${String(p.hours).padStart(2, '0')}j ${String(p.minutes).padStart(2, '0')}m ${String(p.seconds).padStart(2, '0')}d`;
+                }
+            });
+        }
+    }, 1000);
+}
+
+function updateCustomerCountdownDOM(deadlineMs, nowMs = serverNow()) {
+    const p = getRemainingParts(deadlineMs, nowMs);
+    document.getElementById('cd-days').textContent = String(p.days).padStart(2, '0');
+    document.getElementById('cd-hours').textContent = String(p.hours).padStart(2, '0');
+    document.getElementById('cd-minutes').textContent = String(p.minutes).padStart(2, '0');
+    document.getElementById('cd-seconds').textContent = String(p.seconds).padStart(2, '0');
+
+    const badge = document.getElementById('inv-countdown-urgency-badge');
+    const box = document.getElementById('inv-grace-info-box');
+    if (p.diff <= DAY_IN_MS) {
+        badge.textContent = '⚠️ Segera Bayar! < 24 Jam';
+        badge.className = 'px-2.5 sm:px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-extrabold animate-pulse';
+        box.className = 'p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-amber-50 via-orange-50/70 to-lilac-50/70 border-2 border-amber-300 space-y-3.5 sm:space-y-4';
+    } else {
+        badge.textContent = 'Aman • Denda Rp 0';
+        badge.className = 'px-2.5 sm:px-3 py-1 rounded-full bg-tosca-100 text-tosca-800 text-[11px] font-extrabold';
+        box.className = 'p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-tosca-50 via-emerald-50/70 to-lilac-50/70 border-2 border-tosca-200 space-y-3.5 sm:space-y-4';
+    }
+}
+
+function calculateInvoicePenalty(inv) {
+    const baseAmount = Number(inv.amount || 0);
+    const startMs = inv.created_at ? new Date(inv.created_at).getTime() : serverNow();
+    const graceMs = GRACE_PERIOD_DAYS * DAY_IN_MS;
+    const deadlineMs = startMs + graceMs;
+    const deadlineDate = new Date(deadlineMs);
+
+    const isLunas = inv.status === 'Lunas';
+    const endMs = (isLunas && inv.lunas_at)
+        ? new Date(inv.lunas_at).getTime()
+        : serverNow();
+
+    const elapsedMs = Math.max(0, endMs - startMs);
+    let lateDays = 0;
+
+    if (elapsedMs > graceMs) {
+        lateDays = Math.ceil((elapsedMs - graceMs) / DAY_IN_MS);
+    }
+
+    const penalty = lateDays * LATE_FEE_PER_DAY;
+    const totalAmount = baseAmount + penalty;
+
+    return {
+        baseAmount,
+        lateDays,
+        penalty,
+        totalAmount,
+        startDate: new Date(startMs),
+        deadlineMs,
+        deadlineDate,
+        lunasDate: (isLunas && inv.lunas_at) ? new Date(inv.lunas_at) : null,
+        isOverdue: lateDays > 0
+    };
+}
+
+// Page Switching
+function setActiveNavPill(navKey) {
+    document.querySelectorAll('.nav-pill').forEach(btn => {
+        const isActive = btn.dataset.nav === navKey;
+        btn.className = isActive
+            ? 'nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-extrabold transition flex items-center gap-1 sm:gap-1.5 bg-lilac-500 text-white shadow-sm'
+            : 'nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-lilac-50';
+    });
+}
+
+function switchPage(page, scrollTop = true) {
+    state.currentPage = page;
+    document.getElementById('page-home').classList.toggle('hidden', page !== 'home');
+    document.getElementById('page-tracker').classList.toggle('hidden', page !== 'tracker');
+    document.getElementById('page-billing').classList.toggle('hidden', page !== 'billing');
+    document.getElementById('page-help').classList.toggle('hidden', page !== 'help');
+
+    setActiveNavPill(page);
+
+    if (scrollTop) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    renderAll();
+}
+
+function renderAll() {
+    renderAdminControls();
+    renderHomeAdminSummary();
+    renderCountryTabs();
+    renderBatches();
+    renderAdminInvoices();
+    lucide.createIcons();
+}
+
+function renderHomeAdminSummary() {
+    const summaryBox = document.getElementById('home-admin-summary');
+    if (!state.user) {
+        summaryBox.classList.add('hidden');
+        return;
+    }
+    summaryBox.classList.remove('hidden');
+    const pendingCount = state.invoices.filter(i => i.status === 'Menunggu Verifikasi').length;
+    document.getElementById('stat-pending-invoices').textContent = pendingCount;
+    document.getElementById('stat-total-batches').textContent = state.batches.length;
+}
+
+function renderAdminControls() {
+    const isAdmin = Boolean(state.user);
+    document.getElementById('admin-banner').classList.toggle('hidden', !isAdmin);
+    document.getElementById('admin-controls').classList.toggle('hidden', !isAdmin);
+    document.getElementById('admin-billing-panel').classList.toggle('hidden', !isAdmin);
+    document.getElementById('footer-admin-btn').classList.toggle('hidden', isAdmin);
+
+    if (isAdmin) {
+        document.getElementById('admin-email-label').textContent = state.user.email || 'PICIQUW Owner';
+        const currentCountryObj = COUNTRIES.find(c => c.code === state.selectedCountry);
+        const isCS = state.comingSoonMap[state.selectedCountry];
+        document.getElementById('admin-current-country-label').textContent = `${currentCountryObj.name} (${currentCountryObj.fullName})`;
+        document.getElementById('toggle-coming-soon-text').textContent = isCS ? 'Aktifkan Negara Ini' : 'Set Coming Soon';
+    }
+}
+
+// ==================== BATCH TRACKER LOGIC ====================
+function renderCountryTabs() {
+    const container = document.getElementById('country-tabs');
+    container.innerHTML = COUNTRIES.map(c => {
+        const isSelected = state.selectedCountry === c.code;
+        const isComingSoon = state.comingSoonMap[c.code];
+        const count = state.batches.filter(b => b.country === c.code).length;
+
+        return `
+            <button 
+                onclick="selectCountry('${c.code}')"
+                class="relative group p-4 sm:p-6 rounded-3xl text-left transition-all duration-200 border-2 ${
+                    isSelected 
+                    ? 'bg-gradient-to-br from-lilac-500 to-tosca-500 text-white border-transparent shadow-lg shadow-lilac-200/90 -translate-y-0.5' 
+                    : 'bg-white/95 hover:bg-lilac-50/50 text-slate-800 border-lilac-100 hover:border-lilac-300 shadow-sm'
+                }"
+            >
+                <div class="flex items-center justify-between gap-1.5 mb-2">
+                    <div class="font-display font-black text-base sm:text-xl leading-snug flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+                        <span class="truncate">${c.name}</span>
+                        ${c.flag}
+                    </div>
+                </div>
+                <div class="flex items-center justify-between gap-1.5 mt-1">
+                    <span class="text-xs sm:text-sm ${isSelected ? 'text-white/90' : 'text-slate-400'} font-semibold truncate">${c.fullName}</span>
+                    ${isComingSoon 
+                        ? `<span class="px-2 sm:px-3 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-extrabold tracking-wide shrink-0 ${
+                            isSelected ? 'bg-white/25 text-white' : 'bg-lilac-100 text-lilac-700'
+                          }">Soon</span>`
+                        : `<span class="px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-xs font-extrabold shrink-0 ${
+                            isSelected ? 'bg-white/25 text-white' : 'bg-tosca-50 text-tosca-700 border border-tosca-100'
+                          }">${count} Batch</span>`
+                    }
+                </div>
+            </button>
+        `;
+    }).join('');
+}
+
+function renderBatches() {
+    const isAdmin = Boolean(state.user);
+    const isCS = state.comingSoonMap[state.selectedCountry];
+    const csView = document.getElementById('coming-soon-view');
+    const filterBar = document.getElementById('filter-bar');
+    const batchList = document.getElementById('batch-list');
+    const emptyState = document.getElementById('empty-state');
+    const countryObj = COUNTRIES.find(c => c.code === state.selectedCountry);
+
+    if (isCS && !isAdmin) {
+        csView.classList.remove('hidden');
+        filterBar.classList.add('hidden');
+        batchList.classList.add('hidden');
+        emptyState.classList.add('hidden');
+
+        document.getElementById('cs-flag').innerHTML = countryObj.flag;
+        document.getElementById('cs-title').textContent = `${countryObj.name} (${countryObj.fullName}) Segera Hadir!`;
+        return;
+    }
+
+    csView.classList.add('hidden');
+    filterBar.classList.remove('hidden');
+    batchList.classList.remove('hidden');
+
+    const searchQuery = document.getElementById('search-input').value.toLowerCase().trim();
+    const filtered = state.batches.filter(b => {
+        const matchCountry = b.country === state.selectedCountry;
+        const matchStatus = state.statusFilter === 'ALL' || b.status === state.statusFilter;
+        const matchSearch = !searchQuery || 
+            b.name.toLowerCase().includes(searchQuery) || 
+            (b.note && b.note.toLowerCase().includes(searchQuery));
+        return matchCountry && matchStatus && matchSearch;
+    });
+
+    if (filtered.length === 0) {
+        batchList.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        return;
+    }
+
+    emptyState.classList.add('hidden');
+
+    const stepsMeta = [
+        { num: 1, label: 'Pre-order', emoji: '🛍️', activeBg: 'bg-pink-500', activeText: 'text-pink-700', ring: 'ring-pink-200' },
+        { num: 2, label: 'Shipping', emoji: '🚚', activeBg: 'bg-amber-500', activeText: 'text-amber-700', ring: 'ring-amber-200' },
+        { num: 3, label: 'WH Luar', emoji: '🏢', activeBg: 'bg-lilac-500', activeText: 'text-lilac-700', ring: 'ring-lilac-200' },
+        { num: 4, label: 'OTW INA', emoji: '✈️', activeBg: 'bg-tosca-500', activeText: 'text-tosca-700', ring: 'ring-tosca-200' },
+        { num: 5, label: 'WH INA', emoji: '🏠', activeBg: 'bg-sky-500', activeText: 'text-sky-700', ring: 'ring-sky-200' },
+        { num: 6, label: 'Pelunasan', emoji: '💳', activeBg: 'bg-orange-500', activeText: 'text-orange-700', ring: 'ring-orange-200' },
+        { num: 7, label: 'Done', emoji: '🎉', activeBg: 'bg-emerald-500', activeText: 'text-emerald-700', ring: 'ring-emerald-200' }
+    ];
+
+    batchList.innerHTML = filtered.map(batch => {
+        const currentStep = getStatusStep(batch.status);
+        const badgeStyle = getStatusBadgeStyle(batch.status);
+        const progressPercent = Math.round(((currentStep - 1) / (stepsMeta.length - 1)) * 100);
+        const hasNote = Boolean(batch.note && batch.note.trim());
+
+        return `
+            <article class="clean-card rounded-3xl p-5 sm:p-8 h-full transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-5 sm:gap-6">
+                <div class="flex-1 flex flex-col gap-5 sm:gap-6">
+                    <div class="flex flex-wrap items-start justify-between gap-2.5 sm:gap-3">
+                        <div class="space-y-1">
+                            <div class="flex items-center gap-2 sm:gap-3">
+                                ${countryObj.flag}
+                                <h3 class="font-display font-black text-lg sm:text-2xl text-slate-800 tracking-tight">${escapeHtml(batch.name)}</h3>
+                            </div>
+                            <p class="text-[11px] sm:text-sm text-slate-400 font-medium flex items-center gap-1.5">
+                                <i data-lucide="clock" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-lilac-400 shrink-0"></i>
+                                <span>Diperbarui: ${escapeHtml(batch.updated_at || 'Baru saja')}</span>
+                            </p>
+                        </div>
+
+                        <span class="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1 sm:py-1.5 rounded-full text-xs sm:text-sm font-extrabold border ${badgeStyle.classes}">
+                            <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full ${badgeStyle.dot}"></span>
+                            <span>${escapeHtml(batch.status)}</span>
+                        </span>
+                    </div>
+
+                    <!-- 7-Step Spacious Visual Tracker with Progress Line -->
+                    <div class="bg-slate-50/95 p-4 sm:p-6 rounded-3xl border border-slate-200/80">
+                        <div class="relative">
+                            <div aria-hidden="true" class="hidden sm:block absolute top-[22px] left-[7%] right-[7%] h-1.5 bg-slate-200 rounded-full z-0">
+                                <div class="h-full bg-gradient-to-r from-tosca-400 to-lilac-400 rounded-full transition-all duration-300" style="width: ${progressPercent}%;"></div>
+                            </div>
+
+                            <div class="relative z-10 grid grid-cols-4 sm:grid-cols-7 gap-y-3.5 gap-x-1.5 sm:gap-x-2">
+                                ${stepsMeta.map(s => {
+                                    const isCompleted = currentStep > s.num;
+                                    const isCurrent = currentStep === s.num;
+                                    let circleClass = 'bg-white border-2 border-slate-200 text-slate-400';
+                                    let labelClass = 'text-slate-400 font-semibold';
+                                    
+                                    if (isCompleted) {
+                                        circleClass = 'bg-tosca-500 text-white shadow-xs';
+                                        labelClass = 'text-slate-700 font-bold';
+                                    } else if (isCurrent) {
+                                        circleClass = `${s.activeBg} text-white ring-4 ${s.ring} shadow-md scale-105`;
+                                        labelClass = `${s.activeText} font-extrabold`;
+                                    }
+
+                                    return `
+                                        <div class="flex flex-col items-center text-center gap-1.5 sm:gap-2">
+                                            <div class="w-9 h-9 sm:w-11 sm:h-11 rounded-2xl flex items-center justify-center text-sm sm:text-lg font-bold transition-all ${circleClass}">
+                                                ${isCompleted ? '<i data-lucide="check" class="w-4 h-4 sm:w-5 sm:h-5 stroke-[3]"></i>' : `<span>${s.emoji}</span>`}
+                                            </div>
+                                            <span class="text-[10px] sm:text-xs leading-tight tracking-tight ${labelClass}">
+                                                ${s.label}
+                                            </span>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Equal-Height Catatan Update Box -->
+                    <div class="flex-1 min-h-[104px] sm:min-h-[116px] flex flex-col justify-start text-xs sm:text-base bg-lilac-50/80 border-2 border-lilac-200 rounded-2xl p-4 sm:p-5 leading-relaxed">
+                        <span class="block text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-lilac-700 mb-1.5">Catatan Update:</span>
+                        ${hasNote
+                            ? `<p class="font-semibold text-slate-800 whitespace-pre-line">${escapeHtml(batch.note)}</p>`
+                            : `<p class="font-medium text-slate-400 italic">Belum ada catatan tambahan dari admin ✨</p>`
+                        }
+                    </div>
+                </div>
+
+                ${isAdmin ? `
+                    <div class="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-bold text-slate-500">Status:</span>
+                            <select 
+                                onchange="quickUpdateStatus('${batch.id}', this.value)"
+                                class="text-xs sm:text-sm font-extrabold px-3 sm:px-3.5 py-2 rounded-xl bg-lilac-50 border-2 border-lilac-200 text-lilac-700 outline-none cursor-pointer"
+                            >
+                                <option value="Pre-order (PO)" ${batch.status === 'Pre-order (PO)' ? 'selected' : ''}>🛍️ Pre-order (PO)</option>
+                                <option value="Shipping" ${batch.status === 'Shipping' ? 'selected' : ''}>🚚 Shipping</option>
+                                <option value="WH Luar" ${batch.status === 'WH Luar' ? 'selected' : ''}>🏢 WH Luar</option>
+                                <option value="OTW INA" ${batch.status === 'OTW INA' ? 'selected' : ''}>✈️ OTW INA</option>
+                                <option value="WH INA" ${batch.status === 'WH INA' ? 'selected' : ''}>🏠 WH INA</option>
+                                <option value="Pelunasan" ${batch.status === 'Pelunasan' ? 'selected' : ''}>💳 Pelunasan</option>
+                                <option value="Done" ${batch.status === 'Done' ? 'selected' : ''}>🎉 Done</option>
+                            </select>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button onclick="openEditBatchModal('${batch.id}')" class="px-3.5 py-2 rounded-xl bg-tosca-50 hover:bg-tosca-100 text-tosca-700 text-xs font-bold transition flex items-center gap-1.5">
+                                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                                <span>Edit</span>
+                            </button>
+                            <button data-delete-type="batch" data-delete-id="${escapeHtml(batch.id)}" data-delete-label="${escapeHtml(batch.name)}" class="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-500 transition">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+                ` : ''}
+            </article>
+        `;
+    }).join('');
+
+    lucide.createIcons();
+}
+
+function getStatusStep(status) {
+    if (status === 'Pre-order (PO)') return 1;
+    if (status === 'Shipping') return 2;
+    if (status === 'WH Luar') return 3;
+    if (status === 'OTW INA') return 4;
+    if (status === 'WH INA') return 5;
+    if (status === 'Pelunasan') return 6;
+    if (status === 'Done') return 7;
+    return 1;
+}
+
+function getStatusBadgeStyle(status) {
+    if (status === 'Pre-order (PO)') return { classes: 'bg-pink-50 text-pink-700 border-pink-200', dot: 'bg-pink-500' };
+    if (status === 'Shipping') return { classes: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' };
+    if (status === 'WH Luar') return { classes: 'bg-lilac-100 text-lilac-700 border-lilac-200', dot: 'bg-lilac-500' };
+    if (status === 'OTW INA') return { classes: 'bg-tosca-100 text-tosca-700 border-tosca-200', dot: 'bg-tosca-500 animate-pulse' };
+    if (status === 'WH INA') return { classes: 'bg-sky-100 text-sky-700 border-sky-200', dot: 'bg-sky-500' };
+    if (status === 'Pelunasan') return { classes: 'bg-orange-100 text-orange-700 border-orange-200', dot: 'bg-orange-500 animate-pulse' };
+    return { classes: 'bg-emerald-100 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' };
+}
+
+function selectCountry(code) {
+    state.selectedCountry = code;
+    state.statusFilter = 'ALL';
+    updateFilterPillsUI();
+    renderAll();
+}
+
+function setStatusFilter(status) {
+    state.statusFilter = status;
+    updateFilterPillsUI();
+    renderBatches();
+}
+
+function updateFilterPillsUI() {
+    document.querySelectorAll('.filter-pill').forEach(btn => {
+        btn.className = btn.dataset.filter === state.statusFilter
+            ? 'filter-pill px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-extrabold transition bg-lilac-500 text-white shadow-sm'
+            : 'filter-pill px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-sm font-bold transition bg-slate-50 text-slate-600 hover:bg-lilac-50 border border-slate-200';
+    });
+}
+
+// ==================== CUSTOMER BILLING & PAYMENT LOGIC (RPC SECURED) ====================
+function handleQuickInvoiceSearch(e) {
+    e.preventDefault();
+    const code = document.getElementById('home-invoice-input').value.trim().toUpperCase();
+    if (!code) return;
+    switchPage('billing');
+    document.getElementById('customer-invoice-code').value = code;
+    lookupInvoiceByCode(code);
+}
+
+async function handleSearchInvoice(e) {
+    e.preventDefault();
+    const code = document.getElementById('customer-invoice-code').value.trim().toUpperCase();
+    if (!code) return;
+    await lookupInvoiceByCode(code);
+}
+
+async function lookupInvoiceByCode(code) {
+    if (!sb) return;
+    const btn = document.getElementById('search-invoice-btn');
+    btn.disabled = true;
+    btn.innerHTML = '<span>Mencari...</span>';
+
+    document.getElementById('invoice-not-found').classList.add('hidden');
+    document.getElementById('customer-invoice-result').classList.add('hidden');
+
+    try {
+        const { data, error } = await sb.rpc('get_customer_invoice', { p_code: code });
+        const invoiceRow = Array.isArray(data) ? data[0] : data;
+
+        if (error && /terlalu banyak/i.test(error.message || '')) {
+            showToast('Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi ya.', 'error');
+        } else if (error || !invoiceRow) {
+            state.activeCustomerInvoice = null;
+            document.getElementById('invoice-not-found').classList.remove('hidden');
+        } else {
+            state.activeCustomerInvoice = invoiceRow;
+            renderCustomerInvoiceResult();
+        }
+    } catch (err) {
+        console.error(err);
+        showToast('Gagal mencari kode tagihan.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="search" class="w-4 h-4"></i><span>Lihat Tagihan</span>';
+        lucide.createIcons();
+    }
+}
+
+function renderCustomerInvoiceResult() {
+    const inv = state.activeCustomerInvoice;
+    if (!inv) return;
+
+    const calc = calculateInvoicePenalty(inv);
+    const isVerified = inv.status === 'Lunas';
+
+    document.getElementById('customer-invoice-result').classList.remove('hidden');
+    document.getElementById('inv-res-code').textContent = inv.invoice_code;
+    document.getElementById('inv-res-customer').textContent = inv.customer_name || '-';
+    document.getElementById('inv-res-batch').textContent = inv.batch_info || 'Pesanan PICIQUW';
+    document.getElementById('inv-res-created').textContent = formatDisplayDateTime(calc.startDate);
+    document.getElementById('inv-res-deadline').textContent = formatDisplayDateTime(calc.deadlineDate);
+    document.getElementById('inv-res-items').textContent = inv.items_desc || '-';
+
+    const noteBox = document.getElementById('inv-res-note-box');
+    if (inv.admin_note) {
+        noteBox.classList.remove('hidden');
+        document.getElementById('inv-res-note').textContent = inv.admin_note;
+    } else {
+        noteBox.classList.add('hidden');
+    }
+
+    const graceBox = document.getElementById('inv-grace-info-box');
+    const penaltyBox = document.getElementById('inv-penalty-box');
+
+    if (calc.isOverdue) {
+        graceBox.classList.add('hidden');
+        penaltyBox.classList.remove('hidden');
+        document.getElementById('inv-penalty-days-badge').textContent = `Terlambat ${calc.lateDays} Hari`;
+        document.getElementById('inv-base-amount-text').textContent = formatRupiah(calc.baseAmount);
+        document.getElementById('inv-penalty-calc-label').textContent = `${calc.lateDays} hari × ${formatRupiah(LATE_FEE_PER_DAY)}`;
+        document.getElementById('inv-penalty-amount-text').textContent = `+ ${formatRupiah(calc.penalty)}`;
+
+        const statusNoteEl = document.getElementById('inv-penalty-status-note');
+        if (isVerified && calc.lunasDate) {
+            statusNoteEl.innerHTML = `Perhitungan denda dihentikan pada <strong>${formatDisplayDateTime(calc.lunasDate)}</strong> saat pembayaran dikonfirmasi <strong>Lunas</strong> oleh admin.`;
+        } else {
+            statusNoteEl.innerHTML = `Denda <strong>Rp 2.000/hari</strong> terus dikalkulasikan secara otomatis sampai pembayaran dikonfirmasi <strong>Lunas</strong> oleh admin.`;
+        }
+    } else {
+        penaltyBox.classList.add('hidden');
+        if (!isVerified) {
+            graceBox.classList.remove('hidden');
+            document.getElementById('inv-grace-deadline-inline').textContent = formatDisplayDateTime(calc.deadlineDate);
+            updateCustomerCountdownDOM(calc.deadlineMs);
+        } else {
+            graceBox.classList.add('hidden');
+        }
+    }
+
+    const formattedTotalRp = formatRupiah(calc.totalAmount);
+    document.getElementById('inv-res-amount').textContent = formattedTotalRp;
+
+    const subAmountEl = document.getElementById('inv-res-amount-sub');
+    if (calc.isOverdue) {
+        subAmountEl.classList.remove('hidden');
+        subAmountEl.textContent = `Tagihan awal ${formatRupiah(calc.baseAmount)} + denda ${calc.lateDays} hari (${formatRupiah(calc.penalty)})`;
+    } else {
+        subAmountEl.classList.add('hidden');
+    }
+
+    document.getElementById('copy-amount-btn').onclick = () => copyText(String(calc.totalAmount), `Total nominal ${formattedTotalRp} disalin!`);
+    document.getElementById('inv-res-status-badge').innerHTML = getInvoiceStatusBadgeHtml(inv.status);
+
+    const qrisImg = document.getElementById('qris-image-el');
+    const qrisPlaceholder = document.getElementById('qris-placeholder');
+    const qrisActions = document.getElementById('qris-actions');
+
+    if (state.paymentSettings.qris_url) {
+        qrisImg.src = safeHttpUrl(state.paymentSettings.qris_url);
+        qrisImg.classList.remove('hidden');
+        qrisPlaceholder.classList.add('hidden');
+        qrisActions.classList.remove('hidden');
+        document.getElementById('qris-download-link').href = safeHttpUrl(state.paymentSettings.qris_url);
+    } else {
+        qrisImg.classList.add('hidden');
+        qrisPlaceholder.classList.remove('hidden');
+        qrisActions.classList.add('hidden');
+    }
+
+    const methodsList = document.getElementById('other-payments-list');
+    const methods = state.paymentSettings.payment_methods || [];
+    if (methods.length === 0) {
+        methodsList.innerHTML = '<div class="flex-1 flex items-center justify-center text-xs text-slate-400 italic text-center p-4">Gunakan pembayaran QRIS di samping.</div>';
+    } else {
+        methodsList.innerHTML = methods.map(m => `
+            <div class="flex-1 p-3.5 sm:p-4 rounded-2xl bg-white border border-tosca-200/80 shadow-xs flex items-center justify-between gap-2.5 sm:gap-3">
+                <div class="min-w-0">
+                    <span class="text-xs font-extrabold text-lilac-700 uppercase block">${escapeHtml(m.label)}</span>
+                    <span class="font-display font-black text-sm sm:text-base text-slate-800 tracking-normal sm:tracking-wide block break-all">${escapeHtml(m.number)}</span>
+                    <span class="text-[11px] text-slate-500 font-semibold block truncate">a.n. ${escapeHtml(m.holder)}</span>
+                </div>
+                <button type="button" data-copy="${escapeHtml(m.number)}" data-copy-msg="${escapeHtml('Nomor ' + m.label + ' disalin!')}" class="px-3 sm:px-3.5 py-2 rounded-xl bg-tosca-50 hover:bg-tosca-100 border border-tosca-200 text-tosca-700 text-xs font-extrabold transition flex items-center gap-1.5 shrink-0">
+                    <i data-lucide="copy" class="w-3.5 h-3.5"></i> Salin
+                </button>
+            </div>
+        `).join('');
+    }
+
+    const rawPaymentNote = (state.paymentSettings.payment_note || '').trim() || 'Pastikan nominal transfer sesuai dengan total tagihan agar proses verifikasi lebih cepat ✨';
+    const normalizedNoteText = rawPaymentNote.replace(/\s+(notes?\s*:)/gi, '\n$1');
+    document.getElementById('payment-instruction-note').innerHTML = escapeHtml(normalizedNoteText)
+        .split(/\r?\n/)
+        .filter(line => line.trim() !== '')
+        .map(line => {
+            if (/^\s*notes?\s*:/i.test(line)) {
+                return `<div class="mt-2 p-3 sm:p-3.5 rounded-2xl bg-rose-100 border-2 border-rose-300 text-rose-700 font-black text-sm sm:text-lg tracking-wide">${line}</div>`;
+            }
+            return `<div>${line}</div>`;
+        })
+        .join('');
+
+    document.getElementById('proof-verified-box').classList.toggle('hidden', !isVerified);
+    document.getElementById('upload-proof-form').classList.toggle('hidden', isVerified);
+    document.getElementById('payment-methods-section').classList.toggle('hidden', isVerified);
+
+    const isStockpile = inv.delivery_option === 'ditimbun';
+    document.getElementById('proof-verified-msg').textContent = isStockpile
+        ? 'Terima kasih sudah melakukan pembayaran. Sesuai pilihanmu, barang akan ditimbun (disimpan) dulu oleh admin ✨'
+        : 'Terima kasih sudah melakukan pembayaran. Jangan lupa lanjutkan checkout packing Shopee di atas ya ✨';
+
+    const shopeeBox = document.getElementById('shopee-packing-box');
+    const shopeeReady = document.getElementById('shopee-link-ready');
+    const shopeePending = document.getElementById('shopee-link-pending');
+
+    // Ditimbun -> tidak ada link Shopee, tampilkan kotak info ditimbun.
+    // CO Shopee (atau tagihan lama tanpa pilihan) -> kotak link Shopee seperti sebelumnya.
+    document.getElementById('stockpile-box').classList.toggle('hidden', !(isVerified && isStockpile));
+
+    if (isVerified && !isStockpile) {
+        shopeeBox.classList.remove('hidden');
+        const normalizedShopeeUrl = normalizeUrl(inv.shopee_link);
+        if (normalizedShopeeUrl) {
+            shopeeReady.classList.remove('hidden');
+            shopeePending.classList.add('hidden');
+            document.getElementById('shopee-link-display').textContent = normalizedShopeeUrl;
+            document.getElementById('customer-shopee-btn').href = normalizedShopeeUrl;
+            document.getElementById('copy-shopee-link-btn').onclick = () => copyText(normalizedShopeeUrl, 'Link checkout Shopee disalin!');
+        } else {
+            shopeeReady.classList.add('hidden');
+            shopeePending.classList.remove('hidden');
+        }
+    } else {
+        shopeeBox.classList.add('hidden');
+    }
+
+    if (isVerified && inv.proof_url) {
+        const viewBtn = document.getElementById('view-verified-proof-btn');
+        viewBtn.classList.remove('hidden');
+        viewBtn.onclick = () => openImageLightbox(inv.proof_url, `Bukti Lunas — ${inv.invoice_code}`);
+    } else if (isVerified) {
+        document.getElementById('view-verified-proof-btn').classList.add('hidden');
+    }
+
+    const existingBox = document.getElementById('existing-proof-box');
+    if (!isVerified && inv.proof_url) {
+        existingBox.classList.remove('hidden');
+        document.getElementById('existing-proof-thumb').src = safeHttpUrl(inv.proof_url);
+        document.getElementById('existing-proof-time').textContent = `Diunggah pada: ${inv.paid_at || 'Baru saja'}`;
+        document.getElementById('existing-proof-note').textContent = inv.proof_note ? `"${inv.proof_note}"` : '';
+        document.getElementById('proof-file-label').textContent = 'Ganti gambar bukti pembayaran (jika perlu)';
+    } else {
+        existingBox.classList.add('hidden');
+        document.getElementById('proof-file-label').textContent = 'Klik untuk pilih gambar bukti pembayaran';
+    }
+
+    // Reset isian form hanya saat kode tagihan berganti atau setelah bukti terkirim, supaya
+    // file & catatan yang sedang diisi customer tidak hilang saat data di-refresh otomatis.
+    if (state.formInvoiceKey !== inv.invoice_code) {
+        state.formInvoiceKey = inv.invoice_code;
+        state.selectedProofFile = null;
+        document.getElementById('proof-file-input').value = '';
+        document.getElementById('proof-preview-container').classList.add('hidden');
+        document.getElementById('proof-sender-note').value = inv.proof_note || '';
+        setDeliveryOptionRadio(inv.delivery_option || '');
+    } else if (state.selectedProofFile) {
+        document.getElementById('proof-file-label').textContent = `File dipilih: ${state.selectedProofFile.name}`;
+    }
+
+    lucide.createIcons();
+}
+
+function getInvoiceStatusBadgeHtml(status) {
+    if (status === 'Lunas') {
+        return `<span class="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-extrabold bg-tosca-100 text-tosca-700 border border-tosca-200"><span class="w-2 h-2 rounded-full bg-tosca-500"></span>✅ Lunas</span>`;
+    }
+    if (status === 'Menunggu Verifikasi') {
+        return `<span class="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-extrabold bg-lilac-100 text-lilac-700 border border-lilac-200"><span class="w-2 h-2 rounded-full bg-lilac-500 animate-pulse"></span>⏳ Menunggu Verifikasi</span>`;
+    }
+    if (status === 'Bukti Ditolak') {
+        return `<span class="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-extrabold bg-rose-100 text-rose-700 border border-rose-200"><span class="w-2 h-2 rounded-full bg-rose-500"></span>⚠️ Bukti Ditolak — Unggah Ulang</span>`;
+    }
+    return `<span class="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 rounded-full text-xs font-extrabold bg-amber-100 text-amber-800 border border-amber-200"><span class="w-2 h-2 rounded-full bg-amber-500"></span>💳 Belum Bayar</span>`;
+}
+
+function previewProofFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    state.selectedProofFile = file;
+
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+        document.getElementById('proof-preview-img').src = ev.target.result;
+        document.getElementById('proof-preview-container').classList.remove('hidden');
+        document.getElementById('proof-file-label').textContent = `File dipilih: ${file.name}`;
+    };
+    reader.readAsDataURL(file);
+}
+
+async function compressImageToBlob(file, maxWidth = 1000, quality = 0.8) {
+    return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                let width = img.width;
+                let height = img.height;
+                if (width > maxWidth) {
+                    height = Math.round((height * maxWidth) / width);
+                    width = maxWidth;
+                }
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, width, height);
+                canvas.toBlob((blob) => resolve(blob || file), 'image/jpeg', quality);
+            };
+            img.src = event.target.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+async function handleUploadPaymentProof(e) {
+    e.preventDefault();
+    const inv = state.activeCustomerInvoice;
+    if (!inv || !sb) return;
+
+    const deliveryOption = document.querySelector('input[name="delivery-option"]:checked')?.value;
+    if (!deliveryOption) {
+        document.getElementById('delivery-option-error').classList.remove('hidden');
+        document.querySelector('input[name="delivery-option"]')?.closest('fieldset')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        showToast('Pilih dulu opsi barang: CO Shopee atau Ditimbun.', 'error');
+        return;
+    }
+
+    if (!state.selectedProofFile) {
+        showToast('Silakan pilih gambar bukti pembayaran terlebih dahulu.', 'error');
+        return;
+    }
+
+    const btn = document.getElementById('submit-proof-btn');
+    btn.disabled = true;
+    btn.innerHTML = '<span>Mengunggah Bukti...</span>';
+
+    try {
+        const { error: optionErr } = await sb.rpc('set_customer_delivery_option', {
+            p_code: inv.invoice_code,
+            p_option: deliveryOption
+        });
+        if (optionErr) throw optionErr;
+
+        const compressedBlob = await compressImageToBlob(state.selectedProofFile);
+        // Akhiran acak membuat URL bukti bayar tidak bisa ditebak dari kode tagihan + waktu
+        const randomSuffix = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
+        const filePath = `proofs/${inv.invoice_code}-${Date.now()}-${randomSuffix}.jpg`;
+
+        const { error: uploadErr } = await sb.storage
+            .from(STORAGE_BUCKET)
+            .upload(filePath, compressedBlob, { contentType: 'image/jpeg', upsert: false });
+
+        if (uploadErr) throw uploadErr;
+
+        const { data: pubData } = sb.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
+        const publicUrl = pubData.publicUrl;
+        const senderNote = document.getElementById('proof-sender-note').value.trim();
+        const paidAt = getFormattedTimestamp();
+
+        const { error: rpcErr } = await sb.rpc('submit_customer_payment_proof', {
+            p_code: inv.invoice_code,
+            p_proof_url: publicUrl,
+            p_proof_note: senderNote,
+            p_paid_at: paidAt
+        });
+
+        if (rpcErr) throw rpcErr;
+
+        showToast('Bukti pembayaran berhasil dikirim! Menunggu konfirmasi admin.');
+        state.formInvoiceKey = null;
+        await lookupInvoiceByCode(inv.invoice_code);
+        if (state.user) await fetchAllData();
+    } catch (err) {
+        console.error('Upload proof error:', err);
+        showToast(err?.message || 'Gagal mengunggah bukti pembayaran.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="send" class="w-4 h-4"></i><span>Kirim Bukti Pembayaran</span>';
+        lucide.createIcons();
+    }
+}
+
+// ==================== ADMIN INVOICE, EXPORT & PAYMENT SETTINGS ====================
+function setAdminInvoiceFilter(filter) {
+    state.adminInvoiceFilter = filter;
+    document.querySelectorAll('.inv-filter-pill').forEach(btn => {
+        btn.className = btn.dataset.invFilter === filter
+            ? 'inv-filter-pill px-3 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold bg-lilac-500 text-white'
+            : 'inv-filter-pill px-3 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-600';
+    });
+    renderAdminInvoices();
+}
+
+function getFilteredAdminInvoices() {
+    const query = (document.getElementById('admin-invoice-search')?.value || '').toLowerCase().trim();
+    return state.invoices.filter(inv => {
+        const matchStatus = state.adminInvoiceFilter === 'ALL' || inv.status === state.adminInvoiceFilter;
+        const matchSearch = !query ||
+            inv.invoice_code.toLowerCase().includes(query) ||
+            (inv.customer_name && inv.customer_name.toLowerCase().includes(query)) ||
+            (inv.batch_info && inv.batch_info.toLowerCase().includes(query)) ||
+            (inv.items_desc && inv.items_desc.toLowerCase().includes(query));
+        return matchStatus && matchSearch;
+    });
+}
+
+function renderAdminInvoices() {
+    if (!state.user) return;
+    const container = document.getElementById('admin-invoice-list');
+    const filtered = getFilteredAdminInvoices();
+
+    if (filtered.length === 0) {
+        container.innerHTML = '<div class="col-span-full text-center py-8 text-xs text-slate-400 font-semibold">Belum ada data tagihan pada filter ini.</div>';
+        return;
+    }
+
+    container.innerHTML = filtered.map(inv => {
+        const shareUrl = `${window.location.origin}${window.location.pathname}?kode=${encodeURIComponent(inv.invoice_code)}`;
+        const hasShopee = Boolean(inv.shopee_link && inv.shopee_link.trim());
+        const isStockpile = inv.delivery_option === 'ditimbun';
+        const needsLink = inv.delivery_option === 'co_shopee';
+        const calc = calculateInvoicePenalty(inv);
+        const isLunas = inv.status === 'Lunas';
+        const p = (!isLunas && !calc.isOverdue) ? getRemainingParts(calc.deadlineMs) : null;
+
+        return `
+            <div class="p-4 sm:p-5 rounded-2xl bg-slate-50/90 border border-slate-200 flex flex-col justify-between gap-4">
+                <div class="space-y-2.5">
+                    <div class="flex flex-wrap items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                                <span class="font-display font-black text-base text-lilac-700 tracking-wider">${escapeHtml(inv.invoice_code)}</span>
+                                <button data-copy="${escapeHtml(inv.invoice_code)}" data-copy-msg="${escapeHtml('Kode ' + inv.invoice_code + ' disalin!')}" class="text-slate-400 hover:text-lilac-600" title="Salin Kode">
+                                    <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <button data-copy="${escapeHtml(shareUrl)}" data-copy-msg="Link langsung tagihan disalin!" class="text-slate-400 hover:text-tosca-600" title="Salin Link Langsung">
+                                    <i data-lucide="link" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                            <div class="text-sm font-extrabold text-slate-800 mt-0.5">${escapeHtml(inv.customer_name)}</div>
+                            <div class="text-[11px] text-slate-400 font-semibold">${escapeHtml(inv.batch_info || 'Pesanan PICIQUW')} &bull; Input: ${formatDisplayDateTime(calc.startDate)}</div>
+                            <div class="mt-1.5">${getDeliveryBadgeHtml(inv.delivery_option)}</div>
+                        </div>
+                        ${getInvoiceStatusBadgeHtml(inv.status)}
+                    </div>
+
+                    <p class="text-xs text-slate-600 bg-white p-2.5 rounded-xl border border-slate-100 whitespace-pre-line">${escapeHtml(inv.items_desc)}</p>
+
+                    <div class="p-3 rounded-xl bg-white border border-slate-200/80 space-y-1">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <span class="font-display font-black text-base text-tosca-700 block">${formatRupiah(calc.totalAmount)}</span>
+                                ${calc.isOverdue ? `
+                                    <span class="text-[11px] font-bold text-rose-600 block">
+                                        Awal ${formatRupiah(calc.baseAmount)} + Denda ${calc.lateDays} hr (${formatRupiah(calc.penalty)})
+                                    </span>
+                                ` : (!isLunas && p ? `
+                                    <span data-admin-cd-deadline="${calc.deadlineMs}" class="text-[11px] font-bold text-tosca-600 block">
+                                        ⏳ Sisa ${p.days}h ${String(p.hours).padStart(2, '0')}j ${String(p.minutes).padStart(2, '0')}m ${String(p.seconds).padStart(2, '0')}d
+                                    </span>
+                                ` : `
+                                    <span class="text-[11px] text-slate-400 block">Lunas tanpa denda</span>
+                                `)}
+                            </div>
+                            ${inv.proof_url ? `
+                                <button data-lightbox="${escapeHtml(inv.proof_url)}" data-lightbox-title="${escapeHtml('Bukti Bayar — ' + inv.invoice_code)}" class="px-3 py-1.5 rounded-xl bg-lilac-100 hover:bg-lilac-200 text-lilac-700 text-xs font-extrabold flex items-center gap-1.5 shrink-0">
+                                    <i data-lucide="image" class="w-3.5 h-3.5"></i> Bukti Bayar
+                                </button>
+                            ` : '<span class="text-[11px] text-slate-400 italic shrink-0">Belum ada bukti</span>'}
+                        </div>
+                    </div>
+
+                    <div>
+                        ${isStockpile ? `
+                            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-lilac-50 border border-lilac-200 text-[11px] font-bold text-lilac-700">
+                                📦 Ditimbun — tidak perlu link Shopee
+                            </span>
+                        ` : hasShopee ? `
+                            <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-orange-50 border border-orange-200 text-[11px] text-orange-800">
+                                <span class="font-bold truncate flex items-center gap-1.5 min-w-0">
+                                    <i data-lucide="shopping-bag" class="w-3.5 h-3.5 text-orange-500 shrink-0"></i>
+                                    <span class="truncate">Link Shopee: ${escapeHtml(inv.shopee_link)}</span>
+                                </span>
+                                <button type="button" onclick="copyInvoiceShopeeLink('${inv.id}')" class="text-orange-600 hover:text-orange-800 font-extrabold shrink-0">Salin</button>
+                            </div>
+                        ` : `
+                            <span class="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                                <i data-lucide="shopping-bag" class="w-3 h-3"></i> ${needsLink ? '<strong class="text-orange-600">Customer pilih CO Shopee — link belum diisi</strong>' : 'Link Shopee packing belum diisi'}
+                            </span>
+                        `}
+                    </div>
+
+                    ${inv.proof_note ? `<div class="text-[11px] text-slate-500 italic">Catatan pengirim: "${escapeHtml(inv.proof_note)}"</div>` : ''}
+                </div>
+
+                <div class="pt-3 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5">
+                        ${inv.status !== 'Lunas' ? `
+                            <button onclick="openConfirmLunasModal('${inv.id}')" class="px-3 py-1.5 rounded-xl bg-tosca-500 hover:bg-tosca-600 text-white text-xs font-extrabold transition">
+                                ✅ Set Lunas
+                            </button>
+                        ` : ''}
+                        ${inv.status === 'Menunggu Verifikasi' ? `
+                            <button onclick="quickUpdateInvoiceStatus('${inv.id}', 'Bukti Ditolak')" class="px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold transition">
+                                Tolak
+                            </button>
+                        ` : ''}
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="openEditInvoiceModal('${inv.id}')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-bold">
+                            Edit
+                        </button>
+                        <button data-delete-type="invoice" data-delete-id="${escapeHtml(inv.id)}" data-delete-label="${escapeHtml(inv.invoice_code)}" class="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-500">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    lucide.createIcons();
+}
+
+// ==================== EXPORT EXCEL (.XLSX) & CSV (.CSV) ====================
+function openExportModal() {
+    if (!state.user) return;
+    if (state.invoices.length === 0) {
+        showToast('Belum ada data tagihan untuk diexport.', 'error');
+        return;
+    }
+    const allCount = state.invoices.length;
+    const filteredCount = getFilteredAdminInvoices().length;
+
+    document.getElementById('export-all-count-label').textContent = `${allCount} data tagihan`;
+    document.getElementById('export-filtered-count-label').textContent = `${filteredCount} data tagihan`;
+
+    const allRadio = document.querySelector('input[name="export-scope"][value="ALL"]');
+    if (allRadio) allRadio.checked = true;
+
+    updateExportModalSummary();
+    openModal('export-report-modal');
+}
+
+function getExportTargetInvoices() {
+    const scope = document.querySelector('input[name="export-scope"]:checked')?.value || 'ALL';
+    return scope === 'FILTERED' ? getFilteredAdminInvoices() : state.invoices;
+}
+
+function updateExportModalSummary() {
+    const target = getExportTargetInvoices();
+    let sumBase = 0;
+    let sumPenalty = 0;
+    let sumTotal = 0;
+
+    target.forEach(inv => {
+        const calc = calculateInvoicePenalty(inv);
+        sumBase += calc.baseAmount;
+        sumPenalty += calc.penalty;
+        sumTotal += calc.totalAmount;
+    });
+
+    document.getElementById('export-sum-count').textContent = `${target.length} tagihan`;
+    document.getElementById('export-sum-base').textContent = formatRupiah(sumBase);
+    document.getElementById('export-sum-penalty').textContent = formatRupiah(sumPenalty);
+    document.getElementById('export-sum-total').textContent = formatRupiah(sumTotal);
+}
+
+function buildExportDataset(invoices) {
+    let sumBase = 0;
+    let sumPenalty = 0;
+    let sumTotal = 0;
+    let sumLateDays = 0;
+
+    const rows = invoices.map((inv, index) => {
+        const calc = calculateInvoicePenalty(inv);
+        sumBase += calc.baseAmount;
+        sumPenalty += calc.penalty;
+        sumTotal += calc.totalAmount;
+        sumLateDays += calc.lateDays;
+
+        return {
+            'No': index + 1,
+            'Kode Tagihan': inv.invoice_code || '',
+            'Nama Customer': inv.customer_name || '',
+            'Batch / Kategori': inv.batch_info || 'Pesanan PICIQUW',
+            'Rincian Pesanan': (inv.items_desc || '').replace(/\r?\n/g, ' | '),
+            'Status Pembayaran': inv.status || 'Belum Bayar',
+            'Opsi Barang': getDeliveryLabel(inv.delivery_option),
+            'Waktu Input Tagihan': formatDisplayDateTime(calc.startDate),
+            'Batas Bebas Denda (3 Hari)': formatDisplayDateTime(calc.deadlineDate),
+            'Waktu Lunas': calc.lunasDate ? formatDisplayDateTime(calc.lunasDate) : '-',
+            'Keterlambatan (Hari)': calc.lateDays,
+            'Tagihan Awal (Rp)': calc.baseAmount,
+            'Denda Keterlambatan (Rp)': calc.penalty,
+            'Total Tagihan (Rp)': calc.totalAmount,
+            'Link Checkout Shopee': inv.shopee_link || '-',
+            'Catatan Pengirim': inv.proof_note || '-',
+            'Catatan Admin': inv.admin_note || '-',
+            'Link Bukti Bayar': inv.proof_url || '-'
+        };
+    });
+
+    rows.push({
+        'No': '',
+        'Kode Tagihan': 'TOTAL KESELURUHAN',
+        'Nama Customer': `${invoices.length} Tagihan`,
+        'Batch / Kategori': '',
+        'Rincian Pesanan': '',
+        'Status Pembayaran': '',
+        'Opsi Barang': '',
+        'Waktu Input Tagihan': '',
+        'Batas Bebas Denda (3 Hari)': '',
+        'Waktu Lunas': '',
+        'Keterlambatan (Hari)': sumLateDays,
+        'Tagihan Awal (Rp)': sumBase,
+        'Denda Keterlambatan (Rp)': sumPenalty,
+        'Total Tagihan (Rp)': sumTotal,
+        'Link Checkout Shopee': '',
+        'Catatan Pengirim': '',
+        'Catatan Admin': '',
+        'Link Bukti Bayar': ''
+    });
+
+    return { rows, sumBase, sumPenalty, sumTotal };
+}
+
+function getExportFilename(ext) {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    return `Laporan-Tagihan-PICIQUW-${yyyy}-${mm}-${dd}.${ext}`;
+}
+
+function exportInvoicesToExcel() {
+    const target = getExportTargetInvoices();
+    if (target.length === 0) {
+        showToast('Tidak ada data tagihan pada cakupan yang dipilih.', 'error');
+        return;
+    }
+
+    if (typeof window.XLSX === 'undefined') {
+        showToast('Library Excel belum siap, dialihkan ke download CSV...');
+        exportInvoicesToCSV();
+        return;
+    }
+
+    const { rows, sumBase, sumPenalty, sumTotal } = buildExportDataset(target);
+    const wb = XLSX.utils.book_new();
+
+    const wsDetail = XLSX.utils.json_to_sheet(rows);
+    wsDetail['!cols'] = [
+        { wch: 5 },
+        { wch: 16 },
+        { wch: 24 },
+        { wch: 22 },
+        { wch: 40 },
+        { wch: 22 },
+        { wch: 22 },
+        { wch: 24 },
+        { wch: 22 },
+        { wch: 20 },
+        { wch: 18 },
+        { wch: 22 },
+        { wch: 20 },
+        { wch: 32 },
+        { wch: 25 },
+        { wch: 25 },
+        { wch: 32 }
+    ];
+    wsDetail['!cols'].splice(6, 0, { wch: 16 }); // lebar kolom "Opsi Barang"
+    XLSX.utils.book_append_sheet(wb, wsDetail, 'Laporan Tagihan & Denda');
+
+    const statuses = ['Lunas', 'Menunggu Verifikasi', 'Belum Bayar', 'Bukti Ditolak'];
+    const recapRows = statuses.map(st => {
+        const items = target.filter(i => i.status === st);
+        let base = 0, pen = 0, tot = 0;
+        items.forEach(i => {
+            const c = calculateInvoicePenalty(i);
+            base += c.baseAmount;
+            pen += c.penalty;
+            tot += c.totalAmount;
+        });
+        return {
+            'Status Pembayaran': st,
+            'Jumlah Tagihan': items.length,
+            'Total Tagihan Awal (Rp)': base,
+            'Total Denda (Rp)': pen,
+            'Total Keseluruhan (Rp)': tot
+        };
+    });
+    recapRows.push({
+        'Status Pembayaran': 'TOTAL SEMUA STATUS',
+        'Jumlah Tagihan': target.length,
+        'Total Tagihan Awal (Rp)': sumBase,
+        'Total Denda (Rp)': sumPenalty,
+        'Total Keseluruhan (Rp)': sumTotal
+    });
+
+    const wsRecap = XLSX.utils.json_to_sheet(recapRows);
+    wsRecap['!cols'] = [
+        { wch: 24 },
+        { wch: 18 },
+        { wch: 24 },
+        { wch: 20 },
+        { wch: 24 }
+    ];
+    XLSX.utils.book_append_sheet(wb, wsRecap, 'Rekap Status');
+
+    XLSX.writeFile(wb, getExportFilename('xlsx'));
+    closeModal('export-report-modal');
+    showToast(`Laporan Excel (${target.length} tagihan) berhasil diunduh!`);
+}
+
+function exportInvoicesToCSV() {
+    const target = getExportTargetInvoices();
+    if (target.length === 0) {
+        showToast('Tidak ada data tagihan pada cakupan yang dipilih.', 'error');
+        return;
+    }
+
+    const { rows } = buildExportDataset(target);
+    const headers = Object.keys(rows[0]);
+
+    const escapeCsvCell = (val) => {
+        let str = val === null || val === undefined ? '' : String(val);
+        // Cegah CSV/formula injection: teks yang diawali = + - @ (atau tab/CR) diberi awalan '
+        // supaya Excel tidak menjalankannya sebagai formula. Tanda "-" tunggal (placeholder) dibiarkan.
+        if (typeof val === 'string' && str !== '-' && /^[=+\-@\t\r]/.test(str)) str = "'" + str;
+        if (/[",\r\n;]/.test(str)) {
+            return `"${str.replace(/"/g, '""')}"`;
+        }
+        return str;
+    };
+
+    const csvLines = [
+        headers.map(escapeCsvCell).join(','),
+        ...rows.map(row => headers.map(h => escapeCsvCell(row[h])).join(','))
+    ];
+
+    const csvContent = '\uFEFF' + csvLines.join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = getExportFilename('csv');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    closeModal('export-report-modal');
+    showToast(`Laporan CSV (${target.length} tagihan) berhasil diunduh!`);
+}
+
+function copyInvoiceShopeeLink(id) {
+    const inv = state.invoices.find(i => i.id === id);
+    if (!inv || !inv.shopee_link) return;
+    copyText(normalizeUrl(inv.shopee_link), 'Link checkout Shopee disalin!');
+}
+
+function generateRandomInvoiceCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = 'PCQ-';
+    // 8 karakter acak dari crypto (alfabet 32 karakter = 40 bit), format PCQ-XXXX-XXXX
+    const randomValues = new Uint32Array(8);
+    crypto.getRandomValues(randomValues);
+    for (let i = 0; i < 8; i++) {
+        if (i === 4) code += '-';
+        code += chars.charAt(randomValues[i] % chars.length);
+    }
+    document.getElementById('inv-code-input').value = code;
+}
+
+function toLocalDatetimeInputValue(dateObj) {
+    const d = dateObj instanceof Date ? dateObj : new Date(dateObj);
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function openInvoiceModal() {
+    document.getElementById('invoice-modal-title').textContent = 'Buat Kode Tagihan Baru';
+    document.getElementById('edit-invoice-id').value = '';
+    generateRandomInvoiceCode();
+    document.getElementById('inv-customer-input').value = '';
+    document.getElementById('inv-batch-input').value = '';
+    document.getElementById('inv-amount-input').value = '';
+    document.getElementById('inv-status-input').value = 'Belum Bayar';
+    document.getElementById('inv-created-at-input').value = toLocalDatetimeInputValue(new Date());
+    document.getElementById('inv-items-input').value = '';
+    document.getElementById('inv-shopee-link-input').value = '';
+    document.getElementById('inv-note-input').value = '';
+    document.getElementById('inv-delivery-option-input').value = '';
+    toggleInvoiceShopeeLinkVisibility();
+    openModal('invoice-modal');
+}
+
+function openEditInvoiceModal(id) {
+    const inv = state.invoices.find(i => i.id === id);
+    if (!inv) return;
+    document.getElementById('invoice-modal-title').textContent = 'Edit Tagihan Customer';
+    document.getElementById('edit-invoice-id').value = inv.id;
+    document.getElementById('inv-code-input').value = inv.invoice_code;
+    document.getElementById('inv-customer-input').value = inv.customer_name || '';
+    document.getElementById('inv-batch-input').value = inv.batch_info || '';
+    document.getElementById('inv-amount-input').value = inv.amount || 0;
+    document.getElementById('inv-status-input').value = inv.status || 'Belum Bayar';
+    document.getElementById('inv-created-at-input').value = toLocalDatetimeInputValue(inv.created_at ? new Date(inv.created_at) : new Date());
+    document.getElementById('inv-items-input').value = inv.items_desc || '';
+    document.getElementById('inv-shopee-link-input').value = inv.shopee_link || '';
+    document.getElementById('inv-note-input').value = inv.admin_note || '';
+    document.getElementById('inv-delivery-option-input').value = inv.delivery_option || '';
+    toggleInvoiceShopeeLinkVisibility();
+    openModal('invoice-modal');
+}
+
+async function handleSaveInvoice(e) {
+    e.preventDefault();
+    if (!state.user || !sb) return;
+
+    const id = document.getElementById('edit-invoice-id').value;
+    const existingInv = id ? state.invoices.find(i => i.id === id) : null;
+    const rawShopee = document.getElementById('inv-shopee-link-input').value.trim();
+    const createdInputVal = document.getElementById('inv-created-at-input').value;
+    const createdAtIso = createdInputVal ? new Date(createdInputVal).toISOString() : new Date().toISOString();
+    const newStatus = document.getElementById('inv-status-input').value;
+    const deliveryOption = document.getElementById('inv-delivery-option-input').value || null;
+
+    const payload = {
+        invoice_code: document.getElementById('inv-code-input').value.trim().toUpperCase(),
+        customer_name: document.getElementById('inv-customer-input').value.trim(),
+        batch_info: document.getElementById('inv-batch-input').value.trim(),
+        amount: Number(document.getElementById('inv-amount-input').value) || 0,
+        status: newStatus,
+        created_at: createdAtIso,
+        items_desc: document.getElementById('inv-items-input').value.trim(),
+        shopee_link: rawShopee ? normalizeUrl(rawShopee) : '',
+        admin_note: document.getElementById('inv-note-input').value.trim(),
+        delivery_option: deliveryOption
+    };
+
+    // Ditimbun = tidak ada link Shopee
+    if (deliveryOption === 'ditimbun') payload.shopee_link = '';
+
+    if (newStatus === 'Lunas') {
+        const lunasTimestamp = (existingInv && existingInv.status === 'Lunas' && existingInv.lunas_at)
+            ? existingInv.lunas_at
+            : new Date(serverNow()).toISOString();
+        const previewCalc = calculateInvoicePenalty({ ...payload, lunas_at: lunasTimestamp });
+        payload.lunas_at = lunasTimestamp;
+        payload.late_days = previewCalc.lateDays;
+        payload.penalty_amount = previewCalc.penalty;
+    } else {
+        payload.lunas_at = null;
+        payload.late_days = 0;
+        payload.penalty_amount = 0;
+    }
+
+    closeModal('invoice-modal');
+
+    const { error } = id
+        ? await sb.from('invoices').update(payload).eq('id', id)
+        : await sb.from('invoices').insert([payload]);
+
+    if (error) {
+        console.error(error);
+        showToast('Gagal menyimpan tagihan (pastikan kode unik & kolom SQL sudah dibuat).', 'error');
+    } else {
+        await fetchAllData();
+        showToast(`Tagihan ${payload.invoice_code} berhasil disimpan!`);
+    }
+}
+
+function openConfirmLunasModal(id) {
+    const inv = state.invoices.find(i => i.id === id);
+    if (!inv) return;
+    const calc = calculateInvoicePenalty(inv);
+
+    document.getElementById('lunas-invoice-id').value = inv.id;
+    document.getElementById('lunas-modal-subtitle').textContent = `${inv.invoice_code} • ${inv.customer_name}`;
+    document.getElementById('lunas-base-amount').textContent = formatRupiah(calc.baseAmount);
+    document.getElementById('lunas-penalty-label').textContent = `Denda Keterlambatan (${calc.lateDays} hari)`;
+    document.getElementById('lunas-penalty-amount').textContent = calc.penalty > 0 ? `+ ${formatRupiah(calc.penalty)}` : 'Rp 0';
+    document.getElementById('lunas-total-amount').textContent = formatRupiah(calc.totalAmount);
+    document.getElementById('lunas-shopee-link-input').value = inv.shopee_link || '';
+    document.getElementById('lunas-delivery-option-input').value = inv.delivery_option || '';
+    toggleLunasShopeeVisibility();
+    openModal('confirm-lunas-modal');
+}
+
+async function handleConfirmLunasSubmit(e) {
+    e.preventDefault();
+    if (!state.user || !sb) return;
+
+    const id = document.getElementById('lunas-invoice-id').value;
+    const inv = state.invoices.find(i => i.id === id);
+    const lunasDeliveryOption = document.getElementById('lunas-delivery-option-input').value || null;
+    const rawShopee = lunasDeliveryOption === 'ditimbun'
+        ? ''
+        : document.getElementById('lunas-shopee-link-input').value.trim();
+    const nowIso = new Date(serverNow()).toISOString();
+
+    const finalCalc = inv
+        ? calculateInvoicePenalty({ ...inv, status: 'Lunas', lunas_at: nowIso })
+        : { lateDays: 0, penalty: 0 };
+
+    const payload = {
+        status: 'Lunas',
+        lunas_at: nowIso,
+        late_days: finalCalc.lateDays,
+        penalty_amount: finalCalc.penalty,
+        delivery_option: lunasDeliveryOption,
+        shopee_link: rawShopee ? normalizeUrl(rawShopee) : ''
+    };
+
+    closeModal('confirm-lunas-modal');
+
+    const { error } = await sb.from('invoices').update(payload).eq('id', id);
+    if (error) {
+        console.error(error);
+        showToast('Gagal mengonfirmasi Lunas.', 'error');
+    } else {
+        await fetchAllData();
+        showToast(lunasDeliveryOption === 'ditimbun'
+            ? 'Tagihan dikonfirmasi Lunas! Customer memilih ditimbun, tidak ada link Shopee.'
+            : 'Tagihan dikonfirmasi Lunas! Perhitungan denda dihentikan & link Shopee siap.');
+    }
+}
+
+async function quickUpdateInvoiceStatus(id, newStatus) {
+    if (!state.user || !sb) return;
+    const updateData = { status: newStatus };
+    if (newStatus !== 'Lunas') {
+        updateData.lunas_at = null;
+        updateData.late_days = 0;
+        updateData.penalty_amount = 0;
+    }
+    const { error } = await sb.from('invoices').update(updateData).eq('id', id);
+    if (error) {
+        showToast('Gagal memperbarui status tagihan.', 'error');
+    } else {
+        await fetchAllData();
+        showToast(`Status tagihan diubah ke ${newStatus}`);
+    }
+}
+
+// Payment Settings Modal
+function openPaymentSettingsModal() {
+    document.getElementById('admin-qris-url').value = state.paymentSettings.qris_url || '';
+    document.getElementById('admin-payment-note').value = state.paymentSettings.payment_note || '';
+    syncAdminQrisPreview();
+
+    const listEl = document.getElementById('admin-payment-methods-list');
+    listEl.innerHTML = '';
+    const methods = state.paymentSettings.payment_methods || [];
+    if (methods.length === 0) {
+        addPaymentMethodRow();
+    } else {
+        methods.forEach(m => addPaymentMethodRow(m.label, m.number, m.holder));
+    }
+    openModal('payment-settings-modal');
+}
+
+function syncAdminQrisPreview() {
+    const url = document.getElementById('admin-qris-url').value.trim();
+    const img = document.getElementById('admin-qris-preview');
+    if (url) {
+        img.src = url;
+        img.classList.remove('hidden');
+    } else {
+        img.classList.add('hidden');
+    }
+}
+
+function addPaymentMethodRow(label = '', number = '', holder = '') {
+    const listEl = document.getElementById('admin-payment-methods-list');
+    const row = document.createElement('div');
+    row.className = 'payment-method-row grid grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-2xl border border-slate-200';
+    row.innerHTML = `
+        <input type="text" placeholder="Bank/Wallet" value="${escapeHtml(label)}" class="pm-label col-span-3 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+        <input type="text" placeholder="No. Rekening/HP" value="${escapeHtml(number)}" class="pm-number col-span-4 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+        <input type="text" placeholder="Atas Nama" value="${escapeHtml(holder)}" class="pm-holder col-span-4 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-medium">
+        <button type="button" onclick="this.parentElement.remove()" class="col-span-1 p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg flex justify-center">
+            <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+    `;
+    listEl.appendChild(row);
+    lucide.createIcons();
+}
+
+async function handleUploadAdminQris(e) {
+    const file = e.target.files?.[0];
+    if (!file || !sb || !state.user) return;
+
+    showToast('Mengunggah gambar QRIS...');
+    try {
+        const fileExt = file.name.split('.').pop() || 'png';
+        const filePath = `qris/qris-piciquw-${Date.now()}.${fileExt}`;
+        const { error } = await sb.storage.from(STORAGE_BUCKET).upload(filePath, file, { upsert: true });
+        if (error) throw error;
+
+        const { data: pubData } = sb.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
+        document.getElementById('admin-qris-url').value = pubData.publicUrl;
+        syncAdminQrisPreview();
+        showToast('Gambar QRIS siap! Klik Simpan Pengaturan.');
+    } catch (err) {
+        console.error(err);
+        showToast('Gagal upload gambar QRIS.', 'error');
+    }
+}
+
+async function handleSavePaymentSettings(e) {
+    e.preventDefault();
+    if (!state.user || !sb) return;
+
+    const methods = [];
+    document.querySelectorAll('.payment-method-row').forEach(row => {
+        const label = row.querySelector('.pm-label').value.trim();
+        const number = row.querySelector('.pm-number').value.trim();
+        const holder = row.querySelector('.pm-holder').value.trim();
+        if (label && number) methods.push({ label, number, holder });
+    });
+
+    const payload = {
+        id: 'default',
+        qris_url: document.getElementById('admin-qris-url').value.trim(),
+        payment_methods: methods,
+        payment_note: document.getElementById('admin-payment-note').value.trim()
+    };
+
+    const { error } = await sb.from('payment_settings').upsert(payload);
+    if (error) {
+        console.error(error);
+        showToast('Gagal menyimpan pengaturan pembayaran.', 'error');
+    } else {
+        closeModal('payment-settings-modal');
+        await fetchAllData();
+        showToast('Pengaturan QRIS & Rekening berhasil disimpan!');
+    }
+}
+
+// ==================== ADMIN AUTH & BATCH CRUD ====================
+function openLoginModal() {
+    document.getElementById('admin-password-input').value = '';
+    document.getElementById('login-error').classList.add('hidden');
+    openModal('login-modal');
+    setTimeout(() => document.getElementById('admin-email-input').focus(), 100);
+}
+
+// Pesan error login. Kegagalan karena email/password (atau akun bukan admin) tetap dibuat umum
+// supaya tidak membocorkan info akun; penyebab teknis (koneksi, kunci, konfirmasi email) dijelaskan.
+function describeLoginError(error) {
+    const generic = 'Email atau password salah!';
+    let host = '(SUPABASE_URL tidak valid)';
+    try { host = new URL(SUPABASE_URL).host; } catch (_) {}
+    console.error('Login admin gagal | project:', host, '| kode:', error?.code || error?.status || '-', '|', error?.message || '(akun bukan admin)');
+
+    if (!error) return generic;
+
+    const msg = String(error.message || '');
+    const code = String(error.code || '');
+    if (code === 'email_not_confirmed' || /not confirmed/i.test(msg)) {
+        return 'Email admin belum dikonfirmasi. Di Supabase buka Authentication > Users, lalu konfirmasi email itu (atau buat ulang user dengan "Auto Confirm User").';
+    }
+    if (error.status === 0 || /AuthRetryableFetchError|failed to fetch|networkerror|load failed/i.test(`${error.name} ${msg}`)) {
+        return 'Tidak bisa terhubung ke Supabase. Periksa SUPABASE_URL di js/config.js dan koneksi internet.';
+    }
+    if (error.status === 404) {
+        return 'Alamat Supabase tidak ditemukan (404). SUPABASE_URL di js/config.js harus berbentuk https://xxxx.supabase.co tanpa /rest/v1.';
+    }
+    if (error.status === 401 || /api key|apikey|jwt/i.test(msg)) {
+        return 'Kunci Supabase tidak valid. Periksa SUPABASE_ANON_KEY di js/config.js (pakai Publishable key).';
+    }
+    if (error.status === 429 || code === 'over_request_rate_limit') {
+        return 'Terlalu banyak percobaan login. Tunggu beberapa menit lalu coba lagi.';
+    }
+    return generic;
+}
+
+async function handleAdminLogin(e) {
+    e.preventDefault();
+    if (!sb) return;
+
+    const email = document.getElementById('admin-email-input').value.trim();
+    const password = document.getElementById('admin-password-input').value;
+    const btn = document.getElementById('login-submit-btn');
+    const errBox = document.getElementById('login-error');
+
+    btn.disabled = true;
+    btn.textContent = 'Memeriksa...';
+    errBox.classList.add('hidden');
+
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+
+    btn.disabled = false;
+    btn.textContent = 'Masuk ke Admin Mode';
+
+    if (error || !isAuthorizedAdmin(data?.user)) {
+        if (data?.user && !isAuthorizedAdmin(data.user)) {
+            await sb.auth.signOut();
+        }
+        errBox.textContent = (!error || error.message === 'Invalid login credentials')
+            ? 'Email atau password salah!'
+            : `Gagal login: ${error.message}`;
+        errBox.classList.remove('hidden');
+    } else {
+        closeModal('login-modal');
+        await fetchAllData();
+        showToast('Selamat datang kembali, Kak! Admin Mode aktif.');
+    }
+}
+
+async function logoutAdmin() {
+    if (!sb) return;
+    await sb.auth.signOut();
+    state.invoices = [];
+    showToast('Berhasil keluar dari Admin Mode.');
+}
+
+function openBatchModal() {
+    document.getElementById('batch-modal-title').textContent = 'Tambah Batch Baru';
+    document.getElementById('edit-batch-id').value = '';
+    document.getElementById('batch-country').value = state.selectedCountry;
+    const existingCount = state.batches.filter(b => b.country === state.selectedCountry).length;
+    document.getElementById('batch-name').value = `Batch ${existingCount + 1}`;
+    document.getElementById('batch-note').value = '';
+    document.querySelector('input[name="batch-status"][value="Pre-order (PO)"]').checked = true;
+    openModal('batch-modal');
+}
+
+function openEditBatchModal(id) {
+    const batch = state.batches.find(b => b.id === id);
+    if (!batch) return;
+    document.getElementById('batch-modal-title').textContent = 'Edit Info Batch';
+    document.getElementById('edit-batch-id').value = batch.id;
+    document.getElementById('batch-country').value = batch.country;
+    document.getElementById('batch-name').value = batch.name;
+    document.getElementById('batch-note').value = batch.note || '';
+    const radio = document.querySelector(`input[name="batch-status"][value="${batch.status}"]`);
+    if (radio) radio.checked = true;
+    openModal('batch-modal');
+}
+
+async function handleSaveBatch(e) {
+    e.preventDefault();
+    if (!state.user || !sb) return;
+
+    const id = document.getElementById('edit-batch-id').value;
+    const payload = {
+        country: document.getElementById('batch-country').value,
+        name: document.getElementById('batch-name').value.trim(),
+        status: document.querySelector('input[name="batch-status"][value]:checked').value,
+        note: document.getElementById('batch-note').value.trim(),
+        updated_at: getFormattedTimestamp()
+    };
+
+    closeModal('batch-modal');
+
+    const { error } = id
+        ? await sb.from('batches').update(payload).eq('id', id)
+        : await sb.from('batches').insert([payload]);
+
+    if (error) {
+        console.error(error);
+        showToast('Gagal menyimpan data batch.', 'error');
+    } else {
+        state.selectedCountry = payload.country;
+        await fetchAllData();
+        showToast(`${payload.name} berhasil disimpan!`);
+    }
+}
+
+async function quickUpdateStatus(id, newStatus) {
+    if (!state.user || !sb) return;
+    const { error } = await sb
+        .from('batches')
+        .update({ status: newStatus, updated_at: getFormattedTimestamp() })
+        .eq('id', id);
+
+    if (error) {
+        showToast('Gagal mengubah status.', 'error');
+    } else {
+        await fetchAllData();
+        showToast(`Status diubah ke ${newStatus}`);
+    }
+}
+
+// Delete Modal
+let deleteTarget = { type: null, id: null };
+function openDeleteModal(type, id, label) {
+    deleteTarget = { type, id };
+    document.getElementById('delete-modal-desc').textContent = `Apakah kamu yakin ingin menghapus "${label}"?`;
+    openModal('delete-modal');
+}
+
+document.getElementById('confirm-delete-btn').addEventListener('click', async () => {
+    if (!state.user || !sb || !deleteTarget.id) return;
+    const { type, id } = deleteTarget;
+    deleteTarget = { type: null, id: null };
+    closeModal('delete-modal');
+
+    const table = type === 'invoice' ? 'invoices' : 'batches';
+    const { error } = await sb.from(table).delete().eq('id', id);
+    if (error) {
+        showToast('Gagal menghapus data.', 'error');
+    } else {
+        await fetchAllData();
+        showToast('Data berhasil dihapus.');
+    }
+});
+
+// Country Settings
+async function toggleCountryComingSoon(countryCode = state.selectedCountry) {
+    if (!state.user || !sb) return;
+    const nextVal = !state.comingSoonMap[countryCode];
+    const { error } = await sb.from('country_settings').upsert({ country: countryCode, coming_soon: nextVal });
+
+    if (error) {
+        showToast('Gagal mengubah status negara.', 'error');
+    } else {
+        state.comingSoonMap[countryCode] = nextVal;
+        renderAll();
+        renderSettingsCountryList();
+        showToast(`Status ${countryCode} diperbarui!`);
+    }
+}
+
+function openSettingsModal() {
+    renderSettingsCountryList();
+    openModal('settings-modal');
+}
+
+function renderSettingsCountryList() {
+    const container = document.getElementById('settings-country-list');
+    container.innerHTML = COUNTRIES.map(c => {
+        const isCS = state.comingSoonMap[c.code];
+        return `
+            <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-100">
+                <div class="flex items-center gap-2.5 text-xs font-bold text-slate-700">
+                    ${c.flag}
+                    <span>${c.name} (${c.fullName})</span>
+                </div>
+                <button 
+                    type="button"
+                    onclick="toggleCountryComingSoon('${c.code}')"
+                    class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition ${
+                        isCS ? 'bg-lilac-100 text-lilac-700 hover:bg-lilac-200' : 'bg-tosca-100 text-tosca-700 hover:bg-tosca-200'
+                    }"
+                >
+                    ${isCS ? 'Coming Soon' : 'Aktif'}
+                </button>
+            </div>
+        `;
+    }).join('');
+}
+
+// Helpers
+// ====== OPSI BARANG: CO SHOPEE / DITIMBUN ======
+function getDeliveryLabel(option) {
+    if (option === 'co_shopee') return 'CO Shopee';
+    if (option === 'ditimbun') return 'Ditimbun';
+    return 'Belum memilih';
+}
+
+function getDeliveryBadgeHtml(option) {
+    if (option === 'co_shopee') {
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-orange-100 text-orange-700 border border-orange-200">🛍️ CO Shopee</span>`;
+    }
+    if (option === 'ditimbun') {
+        return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-lilac-100 text-lilac-700 border border-lilac-200">📦 Ditimbun</span>`;
+    }
+    return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-500 border border-slate-200">❔ Opsi barang belum dipilih</span>`;
+}
+
+function setDeliveryOptionRadio(value) {
+    document.querySelectorAll('input[name="delivery-option"]').forEach(r => {
+        r.checked = r.value === value;
+    });
+    const err = document.getElementById('delivery-option-error');
+    if (err) err.classList.add('hidden');
+}
+
+function toggleInvoiceShopeeLinkVisibility() {
+    const opt = document.getElementById('inv-delivery-option-input').value;
+    document.getElementById('inv-shopee-link-wrap').classList.toggle('hidden', opt === 'ditimbun');
+}
+
+function toggleLunasShopeeVisibility() {
+    const isStockpile = document.getElementById('lunas-delivery-option-input').value === 'ditimbun';
+    document.getElementById('lunas-shopee-wrap').classList.toggle('hidden', isStockpile);
+    document.getElementById('lunas-stockpile-note').classList.toggle('hidden', !isStockpile);
+}
+
+function normalizeUrl(url) {
+    if (!url) return '';
+    const trimmed = String(url).trim();
+    if (!trimmed) return '';
+    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+}
+
+function formatRupiah(num) {
+    return 'Rp ' + Number(num || 0).toLocaleString('id-ID');
+}
+
+function formatDisplayDateTime(dateObj) {
+    if (!dateObj || isNaN(dateObj.getTime())) return '-';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    return `${dateObj.getDate()} ${months[dateObj.getMonth()]} ${dateObj.getFullYear()}, ${String(dateObj.getHours()).padStart(2, '0')}:${String(dateObj.getMinutes()).padStart(2, '0')}`;
+}
+
+function getFormattedTimestamp() {
+    return formatDisplayDateTime(new Date());
+}
+
+function escapeHtml(str) {
+    if (!str) return '';
+    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
+
+// ====== KEAMANAN & WAKTU SERVER ======
+// Hanya izinkan URL http(s) untuk src/href yang berasal dari database.
+function safeHttpUrl(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    try {
+        const u = new URL(raw, window.location.href);
+        return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : '';
+    } catch (e) {
+        return '';
+    }
+}
+
+// Jam server (selisih terhadap jam perangkat), supaya hitungan denda tidak bergantung pada jam HP customer.
+function serverNow() {
+    return Date.now() + (state.serverOffsetMs || 0);
+}
+
+async function syncServerTime() {
+    if (!sb) return;
+    try {
+        const t0 = Date.now();
+        const { data, error } = await sb.rpc('server_now');
+        const t1 = Date.now();
+        if (error || !data) return;
+        const serverMs = new Date(data).getTime();
+        if (Number.isNaN(serverMs)) return;
+        state.serverOffsetMs = serverMs - Math.round((t0 + t1) / 2);
+    } catch (e) {
+        console.warn('Sinkron jam server gagal, memakai jam perangkat.', e);
+    }
+}
+
+// Satu handler klik untuk tombol yang membawa data dari database lewat data-attribute,
+// sehingga tidak ada lagi nilai dari database yang disisipkan ke dalam atribut onclick.
+document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-copy], [data-lightbox], [data-delete-type]');
+    if (!el) return;
+    if (el.hasAttribute('data-copy')) {
+        copyText(el.dataset.copy, el.dataset.copyMsg || 'Disalin!');
+    } else if (el.hasAttribute('data-lightbox')) {
+        openImageLightbox(el.dataset.lightbox, el.dataset.lightboxTitle || 'Preview Gambar');
+    } else if (el.hasAttribute('data-delete-type')) {
+        openDeleteModal(el.dataset.deleteType, el.dataset.deleteId, el.dataset.deleteLabel || '');
+    }
+});
+
+function copyText(text, successMsg = 'Disalin!') {
+    navigator.clipboard.writeText(text).then(() => showToast(successMsg));
+}
+
+function openModal(id) {
+    const el = document.getElementById(id);
+    el.classList.remove('hidden');
+    el.classList.add('flex');
+}
+
+function closeModal(id) {
+    const el = document.getElementById(id);
+    el.classList.add('hidden');
+    el.classList.remove('flex');
+}
+
+function openImageLightbox(src, title = 'Preview Gambar') {
+    document.getElementById('lightbox-img').src = safeHttpUrl(src);
+    document.getElementById('lightbox-title').textContent = title;
+    openModal('lightbox-modal');
+}
+
+function showToast(message, type = 'success') {
+    const container = document.getElementById('toast-container');
+    const toast = document.createElement('div');
+    const bg = type === 'error' ? 'bg-rose-600 text-white' : 'bg-slate-800 text-white';
+    toast.className = `${bg} px-4 py-3.5 rounded-2xl shadow-xl text-xs font-bold flex items-center gap-2.5 pointer-events-auto transform transition-all duration-300 max-w-full`;
+    toast.innerHTML = `<span class="shrink-0">${type === 'error' ? '⚠️' : '✨'}</span><span>${escapeHtml(message)}</span>`;
+    container.appendChild(toast);
+    setTimeout(() => {
+        toast.classList.add('opacity-0', '-translate-y-2');
+        setTimeout(() => toast.remove(), 300);
+    }, 3000);
+}
+
+window.addEventListener('DOMContentLoaded', initApp);

@@ -1,0 +1,476 @@
+-- =====================================================================
+--  PICIQUW — SETUP SUPABASE
+--  Dibuat berdasarkan kode website (js/app.js + js/config.js).
+--
+--  CATATAN VERSI FILE INI
+--  Ini salinan skema yang sudah berjalan di Supabase, dengan 2 perubahan:
+--   1. submit_customer_payment_proof(): pola validasi proof_url tidak lagi
+--      mengunci ke domain "*.supabase.co", jadi tetap jalan kalau project
+--      Supabase memakai custom domain. Bagian yang wajib tetap sama:
+--      "/storage/v1/object/public/piciquw-uploads/proofs/<file>".
+--   2. Admin sekarang boleh MEMBACA public.invoice_lookup_misses lewat
+--      dashboard/website (sebelumnya hanya bisa dilihat via SQL Editor).
+--      Anon tetap tidak punya akses sama sekali.
+--  Jalankan ulang file ini kalau perubahan di atas mau dipakai di Supabase.
+--
+--  CARA PAKAI
+--  1. Buat akun admin:  Authentication > Users > Add user > Create new user
+--       Email    : jcehyungf@gmail.com   (harus sama dengan ADMIN_EMAIL di js/config.js
+--                                          DAN dengan fungsi is_admin() di bawah)
+--       Password : bebas (kuat)
+--       Centang "Auto Confirm User"
+--  2. Matikan pendaftaran akun baru (supaya orang lain tidak bisa membuat akun):
+--       Authentication > Sign In / Providers > matikan "Allow new users to sign up"
+--  3. Salin SELURUH isi file ini ke  SQL Editor > New query > Run.
+--
+--  AMAN DIJALANKAN BERULANG KALI:
+--   - Tabel yang sudah ada TIDAK dihapus dan datanya tidak diubah.
+--   - Policy (aturan akses) lama pada tabel-tabel PICIQUW dihapus lalu diganti dengan
+--     yang di bawah ini, supaya tidak ada aturan lama yang membuka data tagihan.
+--     Supabase mungkin menampilkan peringatan "destructive operation": itu normal, pilih Run.
+--
+--  RINGKAS HAK AKSES
+--   - Pengunjung (anon): hanya bisa MEMBACA batch, status negara, dan info pembayaran.
+--   - Tagihan (invoices): TIDAK bisa dibaca langsung oleh pengunjung. Customer hanya bisa
+--     lewat fungsi get_customer_invoice(kode) yang butuh kode tagihan yang benar.
+--   - Admin (email di is_admin()): bisa membaca & mengubah semuanya, termasuk
+--     daftar percobaan kode tagihan yang gagal (invoice_lookup_misses).
+-- =====================================================================
+
+
+-- ---------------------------------------------------------------------
+-- 0. PENANDA ADMIN
+--    Ganti email di bawah ini kalau email admin berubah (dan ubah juga ADMIN_EMAIL di js/config.js).
+-- ---------------------------------------------------------------------
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(auth.jwt() ->> 'role', '') = 'authenticated'
+     and lower(coalesce(auth.jwt() ->> 'email', '')) = lower('jcehyungf@gmail.com');
+$$;
+
+
+-- ---------------------------------------------------------------------
+-- 1. TABEL
+-- ---------------------------------------------------------------------
+
+-- 1a. Batch tracker
+create table if not exists public.batches (
+    id          uuid primary key default gen_random_uuid(),
+    country     text not null check (country in ('KR', 'CH', 'JP', 'THAI')),
+    name        text not null,
+    status      text not null default 'Pre-order (PO)'
+                check (status in ('Pre-order (PO)', 'Shipping', 'WH Luar', 'OTW INA', 'WH INA', 'Pelunasan', 'Done')),
+    note        text not null default '',
+    updated_at  text,                                   -- teks, mis. "29 Nov 2026, 14:35" (diisi oleh website)
+    created_at  timestamptz not null default now()
+);
+
+-- 1b. Status negara (Aktif / Coming Soon)
+create table if not exists public.country_settings (
+    country      text primary key check (country in ('KR', 'CH', 'JP', 'THAI')),
+    coming_soon  boolean not null default false
+);
+
+-- 1c. Pengaturan pembayaran (QRIS, rekening, catatan) — satu baris dengan id = 'default'
+create table if not exists public.payment_settings (
+    id               text primary key,
+    qris_url         text not null default '',
+    payment_methods  jsonb not null default '[]'::jsonb,   -- [{label, number, holder}, ...]
+    payment_note     text not null default ''
+);
+
+-- 1d. Tagihan customer
+create table if not exists public.invoices (
+    id               uuid primary key default gen_random_uuid(),
+    invoice_code     text not null unique,
+    customer_name    text not null default '',
+    batch_info       text not null default '',
+    amount           numeric not null default 0 check (amount >= 0),
+    status           text not null default 'Belum Bayar'
+                     check (status in ('Belum Bayar', 'Menunggu Verifikasi', 'Lunas', 'Bukti Ditolak')),
+    created_at       timestamptz not null default now(),    -- acuan masa bebas denda 3 hari
+    items_desc       text not null default '',
+    admin_note       text not null default '',
+    shopee_link      text not null default '',
+    delivery_option  text check (delivery_option in ('co_shopee', 'ditimbun')),   -- NULL = belum dipilih
+    lunas_at         timestamptz,
+    late_days        integer not null default 0,
+    penalty_amount   numeric not null default 0,
+    proof_url        text,
+    proof_note       text,
+    paid_at          text                                   -- teks, mis. "29 Nov 2026, 14:35"
+);
+
+-- Kalau tabel invoices/batches sudah ada dari versi lama, pastikan kolom-kolomnya lengkap
+alter table public.invoices add column if not exists batch_info       text not null default '';
+alter table public.invoices add column if not exists items_desc       text not null default '';
+alter table public.invoices add column if not exists admin_note       text not null default '';
+alter table public.invoices add column if not exists shopee_link      text not null default '';
+alter table public.invoices add column if not exists delivery_option  text;
+alter table public.invoices add column if not exists lunas_at         timestamptz;
+alter table public.invoices add column if not exists late_days        integer not null default 0;
+alter table public.invoices add column if not exists penalty_amount   numeric not null default 0;
+alter table public.invoices add column if not exists proof_url        text;
+alter table public.invoices add column if not exists proof_note       text;
+alter table public.invoices add column if not exists paid_at          text;
+alter table public.batches  add column if not exists note             text not null default '';
+alter table public.batches  add column if not exists updated_at       text;
+
+-- 1e. Catatan percobaan kode tagihan yang salah (untuk membatasi tebak-tebakan kode)
+create table if not exists public.invoice_lookup_misses (
+    id          bigint generated always as identity primary key,
+    client_key  text not null,
+    created_at  timestamptz not null default now()
+);
+create index if not exists invoice_lookup_misses_key_time_idx
+    on public.invoice_lookup_misses (client_key, created_at desc);
+
+-- Kode tagihan selalu disimpan HURUF BESAR tanpa spasi di ujung
+create or replace function public.normalize_invoice_code()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+    new.invoice_code := upper(btrim(new.invoice_code));
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_normalize_invoice_code on public.invoices;
+create trigger trg_normalize_invoice_code
+    before insert or update of invoice_code on public.invoices
+    for each row execute function public.normalize_invoice_code();
+
+
+-- ---------------------------------------------------------------------
+-- 2. DATA AWAL (tidak menimpa data yang sudah ada)
+-- ---------------------------------------------------------------------
+insert into public.country_settings (country, coming_soon) values
+    ('KR', false), ('CH', false), ('JP', true), ('THAI', true)
+on conflict (country) do nothing;
+
+insert into public.payment_settings (id, qris_url, payment_methods, payment_note) values
+    ('default', '', '[]'::jsonb, 'Pastikan nominal transfer sesuai dengan total tagihan agar proses verifikasi lebih cepat ✨')
+on conflict (id) do nothing;
+
+
+-- ---------------------------------------------------------------------
+-- 3. AKSES DATA (Row Level Security)
+-- ---------------------------------------------------------------------
+
+-- Hapus semua policy lama pada tabel PICIQUW (dan policy storage bucket piciquw-uploads)
+do $$
+declare
+    r record;
+begin
+    for r in
+        select policyname, tablename from pg_policies
+         where schemaname = 'public'
+           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses')
+    loop
+        execute format('drop policy %I on public.%I', r.policyname, r.tablename);
+    end loop;
+
+    for r in
+        select policyname from pg_policies
+         where schemaname = 'storage' and tablename = 'objects'
+           and (coalesce(qual, '') ilike '%piciquw-uploads%' or coalesce(with_check, '') ilike '%piciquw-uploads%')
+    loop
+        execute format('drop policy %I on storage.objects', r.policyname);
+    end loop;
+end;
+$$;
+
+alter table public.batches                enable row level security;
+alter table public.country_settings       enable row level security;
+alter table public.payment_settings       enable row level security;
+alter table public.invoices               enable row level security;
+alter table public.invoice_lookup_misses  enable row level security;   -- hanya admin yang bisa membaca (lihat policy di bawah)
+
+-- Batch, status negara, info pembayaran: semua orang boleh melihat, hanya admin yang boleh mengubah
+create policy "batches_baca_publik"          on public.batches          for select to anon, authenticated using (true);
+create policy "country_settings_baca_publik" on public.country_settings for select to anon, authenticated using (true);
+create policy "payment_settings_baca_publik" on public.payment_settings for select to anon, authenticated using (true);
+
+create policy "batches_admin_ubah" on public.batches
+    for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+create policy "country_settings_admin_ubah" on public.country_settings
+    for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+create policy "payment_settings_admin_ubah" on public.payment_settings
+    for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+
+-- Tagihan: HANYA admin. Customer memakai fungsi get_customer_invoice() di bawah.
+create policy "invoices_admin_semua" on public.invoices
+    for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+
+-- Percobaan kode tagihan yang gagal: admin boleh melihat, anon sama sekali tidak.
+create policy "invoice_lookup_misses_admin_baca" on public.invoice_lookup_misses
+    for select to authenticated using ((select public.is_admin()));
+
+-- Hak dasar tabel (Supabase terbaru tidak selalu memberi hak otomatis)
+grant usage on schema public to anon, authenticated;
+
+grant select on public.batches, public.country_settings, public.payment_settings to anon, authenticated;
+grant insert, update, delete on public.batches, public.country_settings, public.payment_settings to authenticated;
+
+revoke all on public.invoices from anon;
+grant select, insert, update, delete on public.invoices to authenticated;
+
+revoke all on public.invoice_lookup_misses from anon, authenticated;
+grant select on public.invoice_lookup_misses to authenticated;   -- tetap dibatasi policy admin di atas
+
+grant execute on function public.is_admin() to anon, authenticated;
+
+
+-- ---------------------------------------------------------------------
+-- 4. FUNGSI UNTUK CUSTOMER (dipanggil website lewat sb.rpc)
+-- ---------------------------------------------------------------------
+
+-- 4a. Pengenal pengunjung untuk pembatasan percobaan (IP dari header proxy; Cloudflare didahulukan)
+create or replace function public.request_client_key()
+returns text
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+    h jsonb;
+    v text;
+begin
+    begin
+        h := current_setting('request.headers', true)::jsonb;
+    exception when others then
+        h := null;
+    end;
+    v := coalesce(
+        nullif(btrim(h ->> 'cf-connecting-ip'), ''),
+        nullif(btrim(h ->> 'x-real-ip'), ''),
+        nullif(btrim(split_part(coalesce(h ->> 'x-forwarded-for', ''), ',', 1)), ''),
+        'unknown'
+    );
+    return left(v, 64);
+end;
+$$;
+
+-- 4b. Tolak kalau pengunjung ini sudah terlalu sering salah memasukkan kode (15x dalam 10 menit)
+create or replace function public.check_lookup_throttle()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_misses integer;
+begin
+    select count(*) into v_misses
+      from public.invoice_lookup_misses m
+     where m.client_key = public.request_client_key()
+       and m.created_at > now() - interval '10 minutes';
+
+    if v_misses >= 15 then
+        raise exception 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.' using errcode = 'P0001';
+    end if;
+end;
+$$;
+
+-- 4c. Cari tagihan berdasarkan kode. Link Shopee baru ikut dikirim kalau sudah Lunas & bukan Ditimbun.
+create or replace function public.get_customer_invoice(p_code text)
+returns table (
+    invoice_code     text,
+    customer_name    text,
+    batch_info       text,
+    amount           numeric,
+    status           text,
+    created_at       timestamptz,
+    lunas_at         timestamptz,
+    items_desc       text,
+    admin_note       text,
+    delivery_option  text,
+    shopee_link      text,
+    proof_url        text,
+    proof_note       text,
+    paid_at          text
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_code text := upper(btrim(coalesce(p_code, '')));
+begin
+    if v_code = '' or length(v_code) > 64 then
+        return;
+    end if;
+
+    perform public.check_lookup_throttle();
+
+    return query
+        select i.invoice_code, i.customer_name, i.batch_info, i.amount, i.status,
+               i.created_at, i.lunas_at, i.items_desc, i.admin_note, i.delivery_option,
+               case when i.status = 'Lunas' and i.delivery_option is distinct from 'ditimbun'
+                    then i.shopee_link else '' end,
+               i.proof_url, i.proof_note, i.paid_at
+          from public.invoices i
+         where upper(btrim(i.invoice_code)) = v_code
+         limit 1;
+
+    if not found then
+        insert into public.invoice_lookup_misses (client_key) values (public.request_client_key());
+        delete from public.invoice_lookup_misses d where d.created_at < now() - interval '1 day';
+    end if;
+end;
+$$;
+
+-- 4d. Customer memilih opsi barang: CO Shopee / Ditimbun (hanya selama belum Lunas)
+create or replace function public.set_customer_delivery_option(p_code text, p_option text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_code text := upper(btrim(coalesce(p_code, '')));
+begin
+    perform public.check_lookup_throttle();
+
+    if p_option is null or p_option not in ('co_shopee', 'ditimbun') then
+        raise exception 'Opsi barang tidak valid.' using errcode = 'P0001';
+    end if;
+
+    update public.invoices i
+       set delivery_option = p_option
+     where upper(btrim(i.invoice_code)) = v_code
+       and i.status <> 'Lunas';
+
+    if not found then
+        raise exception 'Tagihan tidak ditemukan atau sudah lunas.' using errcode = 'P0001';
+    end if;
+end;
+$$;
+
+-- 4e. Customer mengirim bukti bayar -> status jadi "Menunggu Verifikasi"
+--     Alamat bukti harus berupa file di folder proofs/ bucket piciquw-uploads.
+--     Host tidak dikunci, jadi tetap jalan meski project Supabase memakai custom domain.
+--     Yang wajib: https + path /storage/v1/object/public/piciquw-uploads/proofs/<file>.
+create or replace function public.submit_customer_payment_proof(
+    p_code        text,
+    p_proof_url   text,
+    p_proof_note  text,
+    p_paid_at     text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_code text := upper(btrim(coalesce(p_code, '')));
+begin
+    perform public.check_lookup_throttle();
+
+    if p_proof_url is null
+       or length(p_proof_url) > 500
+       or p_proof_url !~ '^https://[^[:space:]/]+/storage/v1/object/public/piciquw-uploads/proofs/[^[:space:]]+$' then
+        raise exception 'Alamat bukti pembayaran tidak valid.' using errcode = 'P0001';
+    end if;
+
+    update public.invoices i
+       set proof_url  = p_proof_url,
+           proof_note = left(btrim(coalesce(p_proof_note, '')), 300),
+           paid_at    = left(btrim(coalesce(p_paid_at, '')), 40),
+           status     = 'Menunggu Verifikasi'
+     where upper(btrim(i.invoice_code)) = v_code
+       and i.status <> 'Lunas';
+
+    if not found then
+        raise exception 'Tagihan tidak ditemukan atau sudah lunas.' using errcode = 'P0001';
+    end if;
+end;
+$$;
+
+-- 4f. Jam server (supaya hitungan denda tidak bergantung pada jam HP customer)
+create or replace function public.server_now()
+returns timestamptz
+language sql
+volatile
+set search_path = ''
+as $$
+    select clock_timestamp();
+$$;
+
+-- Hanya fungsi untuk website yang boleh dipanggil dari luar; fungsi bantu hanya dipakai di dalam database
+revoke all on function public.request_client_key()                                  from public, anon, authenticated;
+revoke all on function public.check_lookup_throttle()                               from public, anon, authenticated;
+revoke all on function public.get_customer_invoice(text)                            from public;
+revoke all on function public.set_customer_delivery_option(text, text)              from public;
+revoke all on function public.submit_customer_payment_proof(text, text, text, text) from public;
+revoke all on function public.server_now()                                          from public;
+
+grant execute on function public.get_customer_invoice(text)                            to anon, authenticated;
+grant execute on function public.set_customer_delivery_option(text, text)              to anon, authenticated;
+grant execute on function public.submit_customer_payment_proof(text, text, text, text) to anon, authenticated;
+grant execute on function public.server_now()                                          to anon, authenticated;
+
+
+-- ---------------------------------------------------------------------
+-- 5. STORAGE: bucket "piciquw-uploads" (bukti bayar + gambar QRIS)
+-- ---------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('piciquw-uploads', 'piciquw-uploads', true, 5242880,
+        array['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+on conflict (id) do update
+    set public = true,
+        file_size_limit = 5242880,
+        allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+-- Customer: hanya boleh MENGUNGGAH file .jpg ke folder proofs/ (tidak bisa melihat daftar file / mengubah / menghapus)
+create policy "piciquw_unggah_bukti_bayar" on storage.objects
+    for insert to anon, authenticated
+    with check (
+        bucket_id = 'piciquw-uploads'
+        and (storage.foldername(name))[1] = 'proofs'
+        and name ~* '\.jpg$'
+    );
+
+-- Admin: boleh semuanya di bucket ini (termasuk unggah QRIS di folder qris/)
+create policy "piciquw_admin_baca" on storage.objects
+    for select to authenticated using (bucket_id = 'piciquw-uploads' and (select public.is_admin()));
+create policy "piciquw_admin_unggah" on storage.objects
+    for insert to authenticated with check (bucket_id = 'piciquw-uploads' and (select public.is_admin()));
+create policy "piciquw_admin_ubah" on storage.objects
+    for update to authenticated
+    using (bucket_id = 'piciquw-uploads' and (select public.is_admin()))
+    with check (bucket_id = 'piciquw-uploads' and (select public.is_admin()));
+create policy "piciquw_admin_hapus" on storage.objects
+    for delete to authenticated using (bucket_id = 'piciquw-uploads' and (select public.is_admin()));
+
+
+-- ---------------------------------------------------------------------
+-- 6. REALTIME (update batch & tagihan langsung muncul tanpa refresh)
+--    Catatan: anon tidak punya izin baca invoices, jadi event realtime invoices
+--    hanya sampai ke admin. Customer tetap ter-update lewat polling
+--    get_customer_invoice() setiap 15 detik di js/app.js.
+-- ---------------------------------------------------------------------
+do $$
+declare
+    t text;
+begin
+    if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices'] loop
+            if not exists (
+                select 1 from pg_publication_tables
+                 where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+            ) then
+                execute format('alter publication supabase_realtime add table public.%I', t);
+            end if;
+        end loop;
+    end if;
+end;
+$$;
+
+select 'Setup PICIQUW selesai' as hasil;

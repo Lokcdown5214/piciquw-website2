@@ -1,0 +1,12 @@
+// ====== KONFIGURASI SUPABASE & ADMIN PICIQUW ======
+const SUPABASE_URL = "https://xljplqzbbvrvrsvruhvg.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_K4zkLYLPzIrilJbc0UjqUg_s02vKbvG";
+const STORAGE_BUCKET = "piciquw-uploads";
+const ADMIN_EMAIL = "jcehyungf@gmail.com";
+
+// Konfigurasi Denda Keterlambatan
+const GRACE_PERIOD_DAYS = 3;
+const LATE_FEE_PER_DAY = 2000;
+const DAY_IN_MS = 24 * 60 * 60 * 1000;
+// ==================================================
+// Catatan: pemuat logo & watermark sekarang ada di js/logo.js
