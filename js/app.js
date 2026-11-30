@@ -2721,6 +2721,13 @@ async function toggleProductSoldOut(id) {
     const product = state.products.find(p => p.id === id);
     if (!product) return;
 
+    // Stok 0 selalu sold out (dijaga juga oleh trigger database), jadi membatalkannya
+    // hanya masuk akal setelah stok diisi ulang.
+    if (product.is_sold_out && (Number(product.stock) || 0) <= 0) {
+        showToast('Stok masih 0. Isi stok dulu supaya produk bisa tersedia lagi.', 'error');
+        return;
+    }
+
     const { error } = await sb.from('products').update({ is_sold_out: !product.is_sold_out }).eq('id', id);
     if (error) {
         showToast('Gagal mengubah status sold out.', 'error');

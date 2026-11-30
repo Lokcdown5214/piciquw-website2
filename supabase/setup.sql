@@ -272,6 +272,32 @@ create trigger trg_products_updated_at_server
     before insert or update on public.products
     for each row execute function public.set_updated_at_server();
 
+-- Sold out otomatis dari stok: stok 0 -> is_sold_out true, sehingga statusnya
+-- ikut tersimpan di database (bukan hanya di tampilan). Kalau stok diisi ulang
+-- dari 0, status kembali tersedia kecuali admin sendiri sedang mengubah flag itu.
+create or replace function public.sync_product_sold_out()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+    if new.stock <= 0 then
+        new.is_sold_out := true;
+    elsif tg_op = 'UPDATE' and old.stock <= 0 and new.is_sold_out = old.is_sold_out then
+        new.is_sold_out := false;
+    end if;
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_products_sold_out on public.products;
+create trigger trg_products_sold_out
+    before insert or update on public.products
+    for each row execute function public.sync_product_sold_out();
+
+-- Rapikan data lama yang stoknya sudah 0 tapi belum ditandai sold out.
+update public.products set is_sold_out = true where stock <= 0 and not is_sold_out;
+
 drop function if exists public.set_batch_updated_at_server();
 
 -- 1f. Isi kolom waktu server untuk data lama (best effort dari teks lama
