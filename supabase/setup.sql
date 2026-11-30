@@ -17,6 +17,9 @@
 --   4. Waktu bayar (invoices.paid_at_server) dan waktu update batch
 --      (batches.updated_at_server) diisi jam DATABASE, bukan jam perangkat
 --      customer/admin. Kolom teks lama tetap disimpan untuk data historis.
+--   5. Unggahan bukti bayar dibatasi: maks 20 file/jam per IP (dicek di policy
+--      storage, jadi tetap berlaku walau upload dilakukan langsung ke API) dan
+--      maks 3 kali per tagihan per 24 jam (dicek di RPC).
 --  Jalankan ulang file ini kalau perubahan di atas mau dipakai di Supabase.
 --
 --  CARA PAKAI
@@ -139,6 +142,18 @@ create table if not exists public.invoice_lookup_misses (
 create index if not exists invoice_lookup_misses_key_time_idx
     on public.invoice_lookup_misses (client_key, created_at desc);
 
+-- 1f. Catatan unggahan bukti bayar (dipakai untuk membatasi spam upload)
+create table if not exists public.proof_uploads (
+    id           bigint generated always as identity primary key,
+    invoice_code text,                                      -- NULL untuk upload langsung ke storage
+    client_key   text not null default 'unknown',
+    created_at   timestamptz not null default now()
+);
+create index if not exists proof_uploads_key_time_idx
+    on public.proof_uploads (client_key, created_at desc);
+create index if not exists proof_uploads_invoice_time_idx
+    on public.proof_uploads (invoice_code, created_at desc);
+
 -- Kode tagihan selalu disimpan HURUF BESAR tanpa spasi di ujung
 create or replace function public.normalize_invoice_code()
 returns trigger
@@ -233,7 +248,7 @@ begin
     for r in
         select policyname, tablename from pg_policies
          where schemaname = 'public'
-           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses')
+           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads')
     loop
         execute format('drop policy %I on public.%I', r.policyname, r.tablename);
     end loop;
@@ -253,6 +268,7 @@ alter table public.country_settings       enable row level security;
 alter table public.payment_settings       enable row level security;
 alter table public.invoices               enable row level security;
 alter table public.invoice_lookup_misses  enable row level security;   -- hanya admin yang bisa membaca (lihat policy di bawah)
+alter table public.proof_uploads          enable row level security;   -- tanpa policy: hanya lewat fungsi
 
 -- Batch, status negara, info pembayaran: semua orang boleh melihat, hanya admin yang boleh mengubah
 create policy "batches_baca_publik"          on public.batches          for select to anon, authenticated using (true);
@@ -286,6 +302,8 @@ grant select, insert, update, delete on public.invoices to authenticated;
 revoke all on public.invoice_lookup_misses from anon, authenticated;
 grant select on public.invoice_lookup_misses to authenticated;   -- tetap dibatasi policy admin di atas
 
+revoke all on public.proof_uploads from anon, authenticated;
+
 grant execute on function public.is_admin() to anon, authenticated;
 
 
@@ -316,6 +334,40 @@ begin
         'unknown'
     );
     return left(v, 64);
+end;
+$$;
+
+-- 4g. Batas unggah bukti bayar per jaringan: maks 20 file per jam per IP.
+--     Dipanggil dari policy storage (bukan dari website), jadi tetap berlaku
+--     walau ada yang mengunggah langsung ke API storage tanpa lewat halaman.
+create or replace function public.register_proof_upload()
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_key text := public.request_client_key();
+    v_count integer;
+begin
+    -- Admin tidak dibatasi, supaya unggah QRIS/berkas admin tidak ikut terhitung.
+    if public.is_admin() then
+        return true;
+    end if;
+
+    select count(*) into v_count
+      from public.proof_uploads u
+     where u.client_key = v_key
+       and u.created_at > now() - interval '1 hour';
+
+    if v_count >= 20 then
+        raise exception 'Terlalu banyak unggahan bukti dari jaringan ini. Coba lagi beberapa saat lagi.'
+            using errcode = 'P0001';
+    end if;
+
+    insert into public.proof_uploads (client_key) values (v_key);
+    delete from public.proof_uploads d where d.created_at < now() - interval '7 days';
+    return true;
 end;
 $$;
 
@@ -439,8 +491,20 @@ set search_path = ''
 as $$
 declare
     v_code text := upper(btrim(coalesce(p_code, '')));
+    v_uploads integer;
 begin
     perform public.check_lookup_throttle();
+
+    -- Maks 3 kali unggah bukti per tagihan per 24 jam.
+    select count(*) into v_uploads
+      from public.proof_uploads u
+     where u.invoice_code = v_code
+       and u.created_at > now() - interval '24 hours';
+
+    if v_uploads >= 3 then
+        raise exception 'Batas unggah bukti untuk tagihan ini sudah tercapai (maks 3x per 24 jam). Hubungi admin lewat LINE.'
+            using errcode = 'P0001';
+    end if;
 
     if p_proof_url is null
        or length(p_proof_url) > 500
@@ -459,6 +523,9 @@ begin
     if not found then
         raise exception 'Tagihan tidak ditemukan atau sudah lunas.' using errcode = 'P0001';
     end if;
+
+    insert into public.proof_uploads (invoice_code, client_key)
+    values (v_code, public.request_client_key());
 end;
 $$;
 
@@ -473,6 +540,7 @@ as $$
 $$;
 
 -- Hanya fungsi untuk website yang boleh dipanggil dari luar; fungsi bantu hanya dipakai di dalam database
+revoke all on function public.register_proof_upload()                              from public;
 revoke all on function public.request_client_key()                                  from public, anon, authenticated;
 revoke all on function public.check_lookup_throttle()                               from public, anon, authenticated;
 revoke all on function public.get_customer_invoice(text)                            from public;
@@ -480,6 +548,7 @@ revoke all on function public.set_customer_delivery_option(text, text)          
 revoke all on function public.submit_customer_payment_proof(text, text, text, text) from public;
 revoke all on function public.server_now()                                          from public;
 
+grant execute on function public.register_proof_upload()                             to anon, authenticated;
 grant execute on function public.get_customer_invoice(text)                            to anon, authenticated;
 grant execute on function public.set_customer_delivery_option(text, text)              to anon, authenticated;
 grant execute on function public.submit_customer_payment_proof(text, text, text, text) to anon, authenticated;
@@ -504,6 +573,7 @@ create policy "piciquw_unggah_bukti_bayar" on storage.objects
         bucket_id = 'piciquw-uploads'
         and (storage.foldername(name))[1] = 'proofs'
         and name ~* '\.jpg$'
+        and (select public.register_proof_upload())   -- batasi spam upload per IP
     );
 
 -- Admin: boleh semuanya di bucket ini (termasuk unggah QRIS di folder qris/)

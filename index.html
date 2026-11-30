@@ -40,7 +40,7 @@
     <script src="js/config.js?v=4"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=2">
+    <link rel="stylesheet" href="css/tailwind.css?v=3">
     <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -187,6 +187,15 @@
 
     <!-- Main Container -->
     <main class="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-16 sm:pb-20">
+
+        <!-- Banner gagal memuat data (ditampilkan oleh showDataError() di js/app.js) -->
+        <div id="data-error-banner" class="hidden max-w-6xl mx-auto mb-5 sm:mb-6 flex-col sm:flex-row items-center justify-between gap-3 p-4 rounded-3xl bg-rose-50 border-2 border-rose-300 text-rose-800">
+            <p class="text-xs sm:text-sm font-bold flex items-center gap-2 text-center sm:text-left">
+                <i data-lucide="wifi-off" class="w-4 h-4 shrink-0"></i>
+                <span id="data-error-text">Gagal memuat data terbaru.</span>
+            </p>
+            <button type="button" onclick="fetchAllData()" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shrink-0 transition">Coba Lagi</button>
+        </div>
 
         <!-- ==================== PAGE 1: HOMEPAGE (CLEAN WITHOUT QNA) ==================== -->
         <section id="page-home" class="max-w-6xl mx-auto space-y-7 sm:space-y-10">
@@ -1546,6 +1555,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=4" defer></script>
+    <script src="js/app.js?v=5" defer></script>
 </body>
 </html>

@@ -76,6 +76,43 @@ async function initApp() {
     }
 }
 
+// Semua baris tagihan, diambil per halaman 1000 (batas bawaan PostgREST).
+// Tanpa ini tagihan ke-1001 dan seterusnya hilang diam-diam dari dashboard admin
+// maupun dari laporan Excel, tanpa pesan apa pun.
+async function fetchAllInvoicesPaged() {
+    const PAGE_SIZE = 1000;
+    const rows = [];
+    for (let from = 0; ; from += PAGE_SIZE) {
+        const { data, error } = await sb
+            .from('invoices')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: true })   // tie-breaker agar urutan antar halaman stabil
+            .range(from, from + PAGE_SIZE - 1);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        rows.push(...data);
+        if (data.length < PAGE_SIZE) break;
+    }
+    return rows;
+}
+
+// Banner "gagal memuat data" di atas halaman. Sebelumnya kegagalan fetch hanya
+// masuk console, sehingga pengunjung melihat daftar batch kosong tanpa penjelasan.
+function showDataError(message) {
+    const banner = document.getElementById('data-error-banner');
+    if (!banner) return;
+    if (!message) {
+        banner.classList.add('hidden');
+        banner.classList.remove('flex');
+        return;
+    }
+    const text = document.getElementById('data-error-text');
+    if (text) text.textContent = message;
+    banner.classList.remove('hidden');
+    banner.classList.add('flex');
+}
+
 async function fetchAllData() {
     if (!sb) return;
     try {
@@ -84,6 +121,10 @@ async function fetchAllData() {
             sb.from('country_settings').select('*'),
             sb.from('payment_settings').select('*').eq('id', 'default').maybeSingle()
         ]);
+
+        if (batchesRes.error || settingsRes.error || paymentRes.error) {
+            throw batchesRes.error || settingsRes.error || paymentRes.error;
+        }
 
         if (batchesRes.data) {
             state.batches = batchesRes.data.sort((a, b) =>
@@ -104,8 +145,7 @@ async function fetchAllData() {
         }
 
         if (state.user) {
-            const invRes = await sb.from('invoices').select('*').order('created_at', { ascending: false });
-            if (invRes.data) state.invoices = invRes.data;
+            state.invoices = await fetchAllInvoicesPaged();
         }
 
         if (state.activeCustomerInvoice) {
@@ -125,8 +165,10 @@ async function fetchAllData() {
                 }
             }
         }
+        showDataError(null);
     } catch (err) {
         console.error('Fetch error:', err);
+        showDataError('Gagal memuat data terbaru. Periksa koneksi internetmu, lalu coba lagi.');
     } finally {
         document.getElementById('loading-state').classList.add('hidden');
         renderAll();
