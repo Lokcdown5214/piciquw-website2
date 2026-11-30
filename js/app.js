@@ -700,15 +700,6 @@ function updateFilterPillsUI() {
 }
 
 // ==================== CUSTOMER BILLING & PAYMENT LOGIC (RPC SECURED) ====================
-function handleQuickInvoiceSearch(e) {
-    e.preventDefault();
-    const code = document.getElementById('home-invoice-input').value.trim().toUpperCase();
-    if (!code) return;
-    switchPage('billing');
-    document.getElementById('customer-invoice-code').value = code;
-    lookupInvoiceByCode(code);
-}
-
 async function handleSearchInvoice(e) {
     e.preventDefault();
     const code = document.getElementById('customer-invoice-code').value.trim().toUpperCase();
