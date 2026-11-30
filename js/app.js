@@ -13,13 +13,12 @@ let state = {
     formInvoiceKey: null,
     serverOffsetMs: 0,
     selectedProofFile: null,
+    // Sengaja kosong: kalau data payment_settings gagal dimuat, customer tidak boleh
+    // melihat nomor rekening karangan. UI menampilkan pesan "hubungi admin" saja.
     paymentSettings: {
         qris_url: '',
-        payment_methods: [
-            { label: 'BCA', number: '1234567890', holder: 'PICIQUW' },
-            { label: 'DANA / GoPay', number: '081234567890', holder: 'PICIQUW' }
-        ],
-        payment_note: 'Pastikan nominal transfer sesuai dengan total tagihan agar proses verifikasi lebih cepat ✨'
+        payment_methods: [],
+        payment_note: ''
     }
 };
 
@@ -55,6 +54,8 @@ async function initApp() {
 
     await fetchAllData();
     setupRealtimeSubscriptions();
+    window.addEventListener('offline', () => setSyncStatus('offline'));
+    window.addEventListener('online', () => setSyncStatus('connecting'));
     startCountdownTicker();
     startInvoicePolling();
 
@@ -133,13 +134,37 @@ async function fetchAllData() {
 }
 
 function setupRealtimeSubscriptions() {
-    if (!sb) return;
+    if (!sb) {
+        setSyncStatus('offline');
+        return;
+    }
+    setSyncStatus('connecting');
     sb.channel('piciquw-all-realtime')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'batches' }, () => fetchAllData())
         .on('postgres_changes', { event: '*', schema: 'public', table: 'country_settings' }, () => fetchAllData())
         .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => fetchAllData())
         .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_settings' }, () => fetchAllData())
-        .subscribe();
+        .subscribe((status) => {
+            if (status === 'SUBSCRIBED') setSyncStatus('live');
+            else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') setSyncStatus('offline');
+            else setSyncStatus('connecting');
+        });
+}
+
+// Status koneksi realtime di footer (sebelumnya hanya teks statis "Live Terhubung").
+function setSyncStatus(status) {
+    const dot = document.getElementById('sync-dot');
+    const label = document.getElementById('sync-label');
+    if (!dot || !label) return;
+
+    const styles = {
+        live:       { text: 'Live Terhubung', dot: 'bg-tosca-400' },
+        connecting: { text: 'Menghubungkan…', dot: 'bg-amber-400 animate-pulse' },
+        offline:    { text: 'Terputus — data mungkin belum terbaru', dot: 'bg-rose-500' }
+    };
+    const current = styles[status] || styles.connecting;
+    label.textContent = current.text;
+    dot.className = `w-2.5 h-2.5 rounded-full ${current.dot}`;
 }
 
 // ==================== QNA & SOCIAL CONTACTS RENDERING ====================
@@ -565,7 +590,7 @@ function renderBatches() {
                             </div>
                             <p class="text-[11px] sm:text-sm text-slate-400 font-medium flex items-center gap-1.5">
                                 <i data-lucide="clock" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-lilac-400 shrink-0"></i>
-                                <span>Diperbarui: ${escapeHtml(batch.updated_at || 'Baru saja')}</span>
+                                <span>Diperbarui: ${escapeHtml(formatTimestampOrRaw(batch.updated_at_server || batch.updated_at, 'Baru saja'))}</span>
                             </p>
                         </div>
 
@@ -823,7 +848,10 @@ function renderCustomerInvoiceResult() {
     const methodsList = document.getElementById('other-payments-list');
     const methods = state.paymentSettings.payment_methods || [];
     if (methods.length === 0) {
-        methodsList.innerHTML = '<div class="flex-1 flex items-center justify-center text-xs text-slate-400 italic text-center p-4">Gunakan pembayaran QRIS di samping.</div>';
+        const hasQris = Boolean(state.paymentSettings.qris_url);
+        methodsList.innerHTML = hasQris
+            ? '<div class="flex-1 flex items-center justify-center text-xs text-slate-400 italic text-center p-4">Gunakan pembayaran QRIS di samping.</div>'
+            : '<div class="flex-1 flex items-center justify-center text-xs text-rose-500 font-bold text-center p-4">Info rekening/QRIS belum tersedia. Jangan transfer dulu — hubungi admin PICIQUW lewat LINE untuk memastikan nomor tujuan.</div>';
     } else {
         methodsList.innerHTML = methods.map(m => `
             <div class="flex-1 p-3.5 sm:p-4 rounded-2xl bg-white border border-tosca-200/80 shadow-xs flex items-center justify-between gap-2.5 sm:gap-3">
@@ -903,7 +931,7 @@ function renderCustomerInvoiceResult() {
     if (!isVerified && inv.proof_url) {
         existingBox.classList.remove('hidden');
         document.getElementById('existing-proof-thumb').src = safeHttpUrl(inv.proof_url);
-        document.getElementById('existing-proof-time').textContent = `Diunggah pada: ${inv.paid_at || 'Baru saja'}`;
+        document.getElementById('existing-proof-time').textContent = `Diunggah pada: ${formatTimestampOrRaw(inv.paid_at_server || inv.paid_at, 'Baru saja')}`;
         document.getElementById('existing-proof-note').textContent = inv.proof_note ? `"${inv.proof_note}"` : '';
         document.getElementById('proof-file-label').textContent = 'Ganti gambar bukti pembayaran (jika perlu)';
     } else {
@@ -955,23 +983,42 @@ function previewProofFile(e) {
 }
 
 async function compressImageToBlob(file, maxWidth = 1000, quality = 0.8) {
-    return new Promise((resolve) => {
+    // Semua jalur gagal harus me-reject. Kalau tidak, tombol "Mengunggah Bukti..."
+    // menggantung selamanya karena handleUploadPaymentProof menunggu promise ini.
+    return new Promise((resolve, reject) => {
+        const fail = (message) => reject(new Error(message));
+
         const reader = new FileReader();
+        reader.onerror = () => fail('Gagal membaca file. Coba pilih gambar lain (JPG atau PNG).');
+        reader.onabort = () => fail('Pembacaan file dibatalkan. Coba unggah ulang.');
         reader.onload = (event) => {
             const img = new Image();
+            img.onerror = () => fail('Gambar tidak bisa dibuka. Format HEIC/HEIF atau file rusak tidak didukung — ubah ke JPG atau screenshot ulang bukti bayarmu.');
             img.onload = () => {
-                const canvas = document.createElement('canvas');
-                let width = img.width;
-                let height = img.height;
-                if (width > maxWidth) {
-                    height = Math.round((height * maxWidth) / width);
-                    width = maxWidth;
+                try {
+                    const canvas = document.createElement('canvas');
+                    let width = img.width;
+                    let height = img.height;
+                    if (!width || !height) {
+                        fail('Ukuran gambar tidak terbaca. Coba pilih gambar lain.');
+                        return;
+                    }
+                    if (width > maxWidth) {
+                        height = Math.round((height * maxWidth) / width);
+                        width = maxWidth;
+                    }
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, width, height);
+                    canvas.toBlob((blob) => {
+                        if (blob) resolve(blob);
+                        else fail('Gambar gagal dikompres. Coba screenshot ulang atau ubah ke JPG.');
+                    }, 'image/jpeg', quality);
+                } catch (err) {
+                    console.error('Kompresi gambar error:', err);
+                    fail('Gambar gagal diproses. Coba pilih gambar lain.');
                 }
-                canvas.width = width;
-                canvas.height = height;
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(img, 0, 0, width, height);
-                canvas.toBlob((blob) => resolve(blob || file), 'image/jpeg', quality);
             };
             img.src = event.target.result;
         };
@@ -1022,13 +1069,14 @@ async function handleUploadPaymentProof(e) {
         const { data: pubData } = sb.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
         const publicUrl = pubData.publicUrl;
         const senderNote = document.getElementById('proof-sender-note').value.trim();
-        const paidAt = getFormattedTimestamp();
 
         const { error: rpcErr } = await sb.rpc('submit_customer_payment_proof', {
             p_code: inv.invoice_code,
             p_proof_url: publicUrl,
             p_proof_note: senderNote,
-            p_paid_at: paidAt
+            // Waktu bayar sekarang diisi jam server (kolom paid_at_server);
+            // parameter ini dipertahankan hanya agar tanda tangan fungsi tidak berubah.
+            p_paid_at: null
         });
 
         if (rpcErr) throw rpcErr;
@@ -1819,8 +1867,8 @@ async function handleSaveBatch(e) {
         country: document.getElementById('batch-country').value,
         name: document.getElementById('batch-name').value.trim(),
         status: document.querySelector('input[name="batch-status"][value]:checked').value,
-        note: document.getElementById('batch-note').value.trim(),
-        updated_at: getFormattedTimestamp()
+        note: document.getElementById('batch-note').value.trim()
+        // updated_at_server diisi trigger database (jam server), bukan jam perangkat admin.
     };
 
     closeModal('batch-modal');
@@ -1843,7 +1891,7 @@ async function quickUpdateStatus(id, newStatus) {
     if (!state.user || !sb) return;
     const { error } = await sb
         .from('batches')
-        .update({ status: newStatus, updated_at: getFormattedTimestamp() })
+        .update({ status: newStatus })   // updated_at_server diisi trigger database
         .eq('id', id);
 
     if (error) {
@@ -1977,8 +2025,12 @@ function formatDisplayDateTime(dateObj) {
     return `${dateObj.getDate()} ${months[dateObj.getMonth()]} ${dateObj.getFullYear()}, ${String(dateObj.getHours()).padStart(2, '0')}:${String(dateObj.getMinutes()).padStart(2, '0')}`;
 }
 
-function getFormattedTimestamp() {
-    return formatDisplayDateTime(new Date());
+// Tampilkan waktu dari kolom timestamptz server. Kalau yang tersimpan masih teks lama
+// (format "29 Nov 2026, 14:35"), tampilkan apa adanya supaya tidak jadi "Invalid Date".
+function formatTimestampOrRaw(value, fallback = 'Baru saja') {
+    if (!value) return fallback;
+    const parsed = new Date(value);
+    return isNaN(parsed.getTime()) ? String(value) : formatDisplayDateTime(parsed);
 }
 
 function escapeHtml(str) {
@@ -2033,8 +2085,47 @@ document.addEventListener('click', (e) => {
     }
 });
 
-function copyText(text, successMsg = 'Disalin!') {
-    navigator.clipboard.writeText(text).then(() => showToast(successMsg));
+async function copyText(text, successMsg = 'Disalin!') {
+    const value = String(text ?? '');
+
+    // Jalur 1: Clipboard API. Di WebView (browser dalam LINE/Instagram) API ini sering
+    // tidak tersedia atau ditolak, sehingga dulu tombol Salin diam saja.
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        try {
+            await navigator.clipboard.writeText(value);
+            showToast(successMsg);
+            return;
+        } catch (err) {
+            console.warn('Clipboard API gagal, pakai fallback:', err);
+        }
+    }
+
+    // Jalur 2: textarea + execCommand('copy') untuk browser lama / WebView.
+    let copied = false;
+    try {
+        const area = document.createElement('textarea');
+        area.value = value;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.top = '-1000px';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        area.setSelectionRange(0, value.length);
+        copied = document.execCommand('copy');
+        document.body.removeChild(area);
+    } catch (err) {
+        console.warn('Fallback copy gagal:', err);
+        copied = false;
+    }
+
+    if (copied) {
+        showToast(successMsg);
+        return;
+    }
+
+    // Jalur 3: tidak bisa menyalin otomatis -> tampilkan teksnya agar bisa disalin manual.
+    showToast(`Gagal menyalin otomatis. Salin manual: ${value}`, 'error');
 }
 
 function openModal(id) {

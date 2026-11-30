@@ -14,6 +14,9 @@
 --   3. get_customer_invoice() mengirim link Shopee begitu customer mengirim bukti
 --      bayar (status "Menunggu Verifikasi"), bukan hanya setelah Lunas. Opsi
 --      Ditimbun dan status "Bukti Ditolak" tetap tidak menampilkan link.
+--   4. Waktu bayar (invoices.paid_at_server) dan waktu update batch
+--      (batches.updated_at_server) diisi jam DATABASE, bukan jam perangkat
+--      customer/admin. Kolom teks lama tetap disimpan untuk data historis.
 --  Jalankan ulang file ini kalau perubahan di atas mau dipakai di Supabase.
 --
 --  CARA PAKAI
@@ -123,6 +126,10 @@ alter table public.invoices add column if not exists paid_at          text;
 alter table public.batches  add column if not exists note             text not null default '';
 alter table public.batches  add column if not exists updated_at       text;
 
+-- Waktu yang diisi SERVER (bukan jam perangkat admin/customer). Ini yang dipakai website.
+alter table public.invoices add column if not exists paid_at_server    timestamptz;
+alter table public.batches  add column if not exists updated_at_server timestamptz;
+
 -- 1e. Catatan percobaan kode tagihan yang salah (untuk membatasi tebak-tebakan kode)
 create table if not exists public.invoice_lookup_misses (
     id          bigint generated always as identity primary key,
@@ -148,6 +155,58 @@ drop trigger if exists trg_normalize_invoice_code on public.invoices;
 create trigger trg_normalize_invoice_code
     before insert or update of invoice_code on public.invoices
     for each row execute function public.normalize_invoice_code();
+
+-- updated_at_server selalu diisi jam database setiap kali batch dibuat/diubah,
+-- jadi website tidak perlu (dan tidak boleh) mengirim jam dari perangkat admin.
+create or replace function public.set_batch_updated_at_server()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+    new.updated_at_server := now();
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_batch_updated_at_server on public.batches;
+create trigger trg_batch_updated_at_server
+    before insert or update on public.batches
+    for each row execute function public.set_batch_updated_at_server();
+
+-- 1f. Isi kolom waktu server untuk data lama (best effort dari teks lama
+--     berformat "29 Nov 2026, 14:35"). Baris yang gagal di-parse dibiarkan kosong.
+alter table public.batches disable trigger trg_batch_updated_at_server;
+do $$
+declare
+    r record;
+begin
+    for r in
+        select id, paid_at from public.invoices
+         where paid_at is not null and btrim(paid_at) <> '' and paid_at_server is null
+    loop
+        begin
+            update public.invoices
+               set paid_at_server = to_timestamp(r.paid_at, 'DD Mon YYYY, HH24:MI')
+             where id = r.id;
+        exception when others then null;
+        end;
+    end loop;
+
+    for r in
+        select id, updated_at from public.batches
+         where updated_at is not null and btrim(updated_at) <> '' and updated_at_server is null
+    loop
+        begin
+            update public.batches
+               set updated_at_server = to_timestamp(r.updated_at, 'DD Mon YYYY, HH24:MI')
+             where id = r.id;
+        exception when others then null;
+        end;
+    end loop;
+end;
+$$;
+alter table public.batches enable trigger trg_batch_updated_at_server;
 
 
 -- ---------------------------------------------------------------------
@@ -284,6 +343,9 @@ $$;
 -- 4c. Cari tagihan berdasarkan kode. Link Shopee ikut dikirim begitu customer mengirim bukti
 --     pembayaran (status Menunggu Verifikasi atau Lunas) dan opsinya bukan Ditimbun, supaya
 --     customer tidak perlu menunggu admin menandai Lunas untuk checkout packing.
+-- Tipe kolom paid_at berubah dari text ke timestamptz, jadi versi lama di-drop dulu.
+drop function if exists public.get_customer_invoice(text);
+
 create or replace function public.get_customer_invoice(p_code text)
 returns table (
     invoice_code     text,
@@ -299,7 +361,7 @@ returns table (
     shopee_link      text,
     proof_url        text,
     proof_note       text,
-    paid_at          text
+    paid_at          timestamptz
 )
 language plpgsql
 security definer
@@ -320,7 +382,7 @@ begin
                case when i.status in ('Menunggu Verifikasi', 'Lunas')
                      and i.delivery_option is distinct from 'ditimbun'
                     then i.shopee_link else '' end,
-               i.proof_url, i.proof_note, i.paid_at
+               i.proof_url, i.proof_note, i.paid_at_server
           from public.invoices i
          where upper(btrim(i.invoice_code)) = v_code
          limit 1;
@@ -363,6 +425,7 @@ $$;
 --     Alamat bukti harus berupa file di folder proofs/ bucket piciquw-uploads.
 --     Host tidak dikunci, jadi tetap jalan meski project Supabase memakai custom domain.
 --     Yang wajib: https + path /storage/v1/object/public/piciquw-uploads/proofs/<file>.
+--     p_paid_at DIABAIKAN: waktu bayar diisi jam database (paid_at_server), bukan jam HP.
 create or replace function public.submit_customer_payment_proof(
     p_code        text,
     p_proof_url   text,
@@ -388,7 +451,7 @@ begin
     update public.invoices i
        set proof_url  = p_proof_url,
            proof_note = left(btrim(coalesce(p_proof_note, '')), 300),
-           paid_at    = left(btrim(coalesce(p_paid_at, '')), 40),
+           paid_at_server = now(),                 -- jam server, bukan jam HP customer
            status     = 'Menunggu Verifikasi'
      where upper(btrim(i.invoice_code)) = v_code
        and i.status <> 'Lunas';
