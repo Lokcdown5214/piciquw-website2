@@ -117,7 +117,9 @@ create table if not exists public.invoices (
     penalty_amount   numeric not null default 0,
     proof_url        text,
     proof_note       text,
-    paid_at          text                                   -- teks, mis. "29 Nov 2026, 14:35"
+    paid_at          text,                                  -- teks, mis. "29 Nov 2026, 14:35"
+    discount_amount  numeric not null default 0,            -- potongan voucher
+    voucher_code     text not null default ''
 );
 
 -- Kalau tabel invoices/batches sudah ada dari versi lama, pastikan kolom-kolomnya lengkap
@@ -132,6 +134,8 @@ alter table public.invoices add column if not exists penalty_amount   numeric no
 alter table public.invoices add column if not exists proof_url        text;
 alter table public.invoices add column if not exists proof_note       text;
 alter table public.invoices add column if not exists paid_at          text;
+alter table public.invoices add column if not exists discount_amount  numeric not null default 0;
+alter table public.invoices add column if not exists voucher_code     text not null default '';
 alter table public.batches  add column if not exists note             text not null default '';
 alter table public.batches  add column if not exists updated_at       text;
 
@@ -172,6 +176,7 @@ create table if not exists public.products (
     price              numeric not null default 0 check (price >= 0),
     stock              integer not null default 0 check (stock >= 0),
     image_url          text,
+    image_urls         text[] not null default '{}'::text[],  -- galeri foto (foto pertama = cover)
     is_active          boolean not null default true,
     sold_count         integer not null default 0 check (sold_count >= 0),
     is_sold_out        boolean not null default false,   -- admin menandai barang habis
@@ -184,6 +189,7 @@ alter table public.products add column if not exists description       text not 
 alter table public.products add column if not exists price             numeric not null default 0;
 alter table public.products add column if not exists stock             integer not null default 0;
 alter table public.products add column if not exists image_url         text;
+alter table public.products add column if not exists image_urls        text[] not null default '{}'::text[];
 alter table public.products add column if not exists is_active         boolean not null default true;
 alter table public.products add column if not exists sold_count        integer not null default 0;
 alter table public.products add column if not exists is_sold_out       boolean not null default false;
@@ -223,6 +229,30 @@ create table if not exists public.market_section_products (
 
 create index if not exists market_section_products_section_idx
     on public.market_section_products (section_id, position);
+
+-- 1k. Voucher / kode potongan harga (dipakai saat checkout marketplace)
+create table if not exists public.vouchers (
+    code        text primary key,                                  -- disimpan huruf besar
+    kind        text not null default 'amount' check (kind in ('amount', 'percent')),
+    value       numeric not null default 0 check (value >= 0),      -- rupiah atau persen
+    min_total   numeric not null default 0 check (min_total >= 0),
+    max_uses    integer,                                            -- NULL = tanpa batas
+    used_count  integer not null default 0,
+    is_active   boolean not null default true,
+    expires_at  timestamptz,
+    created_at  timestamptz not null default now()
+);
+
+-- 1l. Permintaan "kabari saya kalau restock" dari pembeli
+create table if not exists public.restock_requests (
+    id          bigint generated always as identity primary key,
+    product_id  uuid not null references public.products (id) on delete cascade,
+    contact     text not null,
+    client_key  text not null default '',
+    created_at  timestamptz not null default now()
+);
+create index if not exists restock_requests_product_idx
+    on public.restock_requests (product_id, created_at desc);
 
 -- Isi awal dua baris (hanya kalau belum ada baris sama sekali)
 insert into public.market_sections (title, subtitle, sort_mode, max_items, display_order)
@@ -359,7 +389,7 @@ begin
     for r in
         select policyname, tablename from pg_policies
          where schemaname = 'public'
-           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'order_requests', 'market_sections', 'market_section_products')
+           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'order_requests', 'market_sections', 'market_section_products', 'vouchers', 'restock_requests')
     loop
         execute format('drop policy %I on public.%I', r.policyname, r.tablename);
     end loop;
@@ -384,6 +414,9 @@ alter table public.products               enable row level security;
 alter table public.order_requests         enable row level security;   -- tanpa policy: hanya lewat fungsi
 alter table public.market_sections        enable row level security;
 alter table public.market_section_products enable row level security;
+alter table public.vouchers               enable row level security;   -- tanpa policy: hanya lewat fungsi
+alter table public.restock_requests       enable row level security;
+
 
 -- Batch, status negara, info pembayaran: semua orang boleh melihat, hanya admin yang boleh mengubah
 create policy "batches_baca_publik"          on public.batches          for select to anon, authenticated using (true);
@@ -425,6 +458,15 @@ create policy "market_section_products_admin_ubah" on public.market_section_prod
     for all to authenticated
     using ((select public.is_admin())) with check ((select public.is_admin()));
 
+create policy "vouchers_admin_semua" on public.vouchers
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
+create policy "restock_requests_admin_semua" on public.restock_requests
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
+
 -- Hak dasar tabel (Supabase terbaru tidak selalu memberi hak otomatis)
 grant usage on schema public to anon, authenticated;
 
@@ -447,6 +489,11 @@ grant select on public.market_sections to anon, authenticated;
 grant insert, update, delete on public.market_sections to authenticated;
 grant select on public.market_section_products to anon, authenticated;
 grant insert, update, delete on public.market_section_products to authenticated;
+
+revoke all on public.vouchers from anon, authenticated;
+grant select, insert, update, delete on public.vouchers to authenticated;   -- dibatasi policy admin
+revoke all on public.restock_requests from anon, authenticated;
+grant select, delete on public.restock_requests to authenticated;            -- dibatasi policy admin
 
 grant execute on function public.is_admin() to anon, authenticated;
 
@@ -554,12 +601,14 @@ $$;
 --     Harga & stok dihitung di server dari tabel products, bukan dari data yang dikirim
 --     browser. Stok dikurangi di dalam transaksi yang sama (baris produk dikunci).
 drop function if exists public.create_marketplace_order(jsonb, text, text, text);
+drop function if exists public.create_marketplace_order(jsonb, text, text, text, text);
 
 create or replace function public.create_marketplace_order(
     p_items         jsonb,          -- [{"product_id": "<uuid>", "qty": 2}]
     p_customer_name text,
     p_contact       text,
-    p_note          text
+    p_note          text,
+    p_voucher_code  text default null
 )
 returns text
 language plpgsql
@@ -578,6 +627,9 @@ declare
     v_name       text := left(btrim(coalesce(p_customer_name, '')), 80);
     v_contact    text := left(btrim(coalesce(p_contact, '')), 80);
     v_note       text := left(btrim(coalesce(p_note, '')), 200);
+    v_voucher    public.vouchers;
+    v_voucher_code text := upper(left(btrim(coalesce(p_voucher_code, '')), 32));
+    v_discount   numeric := 0;
     v_code       text;
     v_try        integer := 0;
 begin
@@ -652,6 +704,37 @@ begin
         v_desc := v_desc || E'\nCatatan pembeli: ' || v_note;
     end if;
 
+    -- Voucher dihitung dari total di server, bukan dari angka yang dikirim browser.
+    if v_voucher_code <> '' then
+        select * into v_voucher from public.vouchers v where v.code = v_voucher_code for update;
+
+        if not found or v_voucher.is_active is not true then
+            raise exception 'Kode voucher tidak valid atau sudah tidak aktif.' using errcode = 'P0001';
+        end if;
+
+        if v_voucher.expires_at is not null and v_voucher.expires_at < now() then
+            raise exception 'Kode voucher sudah kedaluwarsa.' using errcode = 'P0001';
+        end if;
+
+        if v_voucher.max_uses is not null and v_voucher.used_count >= v_voucher.max_uses then
+            raise exception 'Kuota voucher ini sudah habis dipakai.' using errcode = 'P0001';
+        end if;
+
+        if v_total < coalesce(v_voucher.min_total, 0) then
+            raise exception 'Voucher ini butuh pembelian minimal Rp %.', to_char(v_voucher.min_total, 'FM999G999G999')
+                using errcode = 'P0001';
+        end if;
+
+        v_discount := case when v_voucher.kind = 'percent'
+                           then round(v_total * v_voucher.value / 100.0)
+                           else v_voucher.value end;
+        v_discount := least(v_total, greatest(0, v_discount));
+        v_total := v_total - v_discount;
+
+        update public.vouchers v set used_count = v.used_count + 1 where v.code = v_voucher.code;
+        v_desc := v_desc || E'\nVoucher ' || v_voucher.code || ': -Rp ' || v_discount;
+    end if;
+
     -- Kode tagihan unik untuk pesanan marketplace: PCQ-MKT-XXXX-XXXX
     loop
         v_try := v_try + 1;
@@ -662,13 +745,92 @@ begin
         end if;
     end loop;
 
-    insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc)
-    values (v_code, v_name, 'Marketplace', v_total, 'Belum Bayar', v_desc);
+    insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc, discount_amount, voucher_code)
+    values (v_code, v_name, 'Marketplace', v_total, 'Belum Bayar', v_desc, v_discount, case when v_discount > 0 then v_voucher_code else '' end);
 
     insert into public.order_requests (client_key, invoice_code) values (v_key, v_code);
     delete from public.order_requests d where d.created_at < now() - interval '7 days';
 
     return v_code;
+end;
+$$;
+
+-- 4i-2. Cek voucher tanpa memakainya (untuk pratinjau potongan di halaman checkout).
+--       Angka total dari browser hanya untuk tampilan; server menghitung ulang saat pesanan dibuat.
+create or replace function public.check_voucher(p_code text, p_total numeric)
+returns table (valid boolean, discount numeric, message text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_code   text := upper(left(btrim(coalesce(p_code, '')), 32));
+    v_total  numeric := greatest(0, coalesce(p_total, 0));
+    v_row    public.vouchers;
+begin
+    select * into v_row from public.vouchers v where v.code = v_code;
+
+    if not found or v_row.is_active is not true then
+        return query select false, 0::numeric, 'Kode voucher tidak ditemukan atau tidak aktif.';
+        return;
+    end if;
+
+    if v_row.expires_at is not null and v_row.expires_at < now() then
+        return query select false, 0::numeric, 'Kode voucher sudah kedaluwarsa.';
+        return;
+    end if;
+
+    if v_row.max_uses is not null and v_row.used_count >= v_row.max_uses then
+        return query select false, 0::numeric, 'Kuota voucher ini sudah habis.';
+        return;
+    end if;
+
+    if v_total < coalesce(v_row.min_total, 0) then
+        return query select false, 0::numeric,
+            'Voucher ini butuh pembelian minimal Rp ' || to_char(v_row.min_total, 'FM999G999G999') || '.';
+        return;
+    end if;
+
+    return query select true,
+        least(v_total, greatest(0, case when v_row.kind = 'percent'
+                                        then round(v_total * v_row.value / 100.0)
+                                        else v_row.value end)),
+        'Voucher berhasil diterapkan.';
+end;
+$$;
+
+-- 4i-3. Pembeli minta dikabari saat produk habis kembali restock.
+--       Dibatasi 3 permintaan per IP per jam supaya tidak jadi sarana spam.
+create or replace function public.request_restock(p_product_id uuid, p_contact text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_key     text := public.request_client_key();
+    v_contact text := left(btrim(coalesce(p_contact, '')), 80);
+    v_recent  integer;
+begin
+    if v_contact = '' then
+        raise exception 'Isi LINE/WhatsApp dulu supaya admin bisa mengabarimu.' using errcode = 'P0001';
+    end if;
+
+    if not exists (select 1 from public.products p where p.id = p_product_id) then
+        raise exception 'Produk tidak ditemukan.' using errcode = 'P0001';
+    end if;
+
+    select count(*) into v_recent
+      from public.restock_requests r
+     where r.client_key = v_key
+       and r.created_at > now() - interval '1 hour';
+
+    if v_recent >= 3 then
+        raise exception 'Sudah ada beberapa permintaan dari jaringan ini. Coba lagi nanti ya.' using errcode = 'P0001';
+    end if;
+
+    insert into public.restock_requests (product_id, contact, client_key)
+    values (p_product_id, v_contact, v_key);
 end;
 $$;
 
@@ -915,7 +1077,7 @@ declare
     t text;
 begin
     if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products', 'market_sections', 'market_section_products'] loop
+        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products', 'market_sections', 'market_section_products', 'vouchers'] loop
             if not exists (
                 select 1 from pg_publication_tables
                  where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
@@ -928,3 +1090,10 @@ end;
 $$;
 
 select 'Setup PICIQUW selesai' as hasil;
+
+-- ---------------------------------------------------------------------
+-- 7. IZIN FUNGSI BARU (ditulis di akhir karena fungsinya didefinisikan di bagian 4)
+-- ---------------------------------------------------------------------
+grant execute on function public.check_voucher(text, numeric) to anon, authenticated;
+grant execute on function public.request_restock(uuid, text) to anon, authenticated;
+grant execute on function public.create_marketplace_order(jsonb, text, text, text, text) to anon;

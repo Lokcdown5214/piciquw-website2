@@ -40,7 +40,7 @@
     <script src="js/config.js?v=5"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=10">
+    <link rel="stylesheet" href="css/tailwind.css?v=11">
     <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -1018,6 +1018,20 @@
             <!-- Baris rekomendasi (judul, subjudul & jumlah produk diatur admin) -->
             <div id="market-featured" class="space-y-7 sm:space-y-9"></div>
 
+            <!-- Pencarian & urutan produk -->
+            <div class="flex flex-col sm:flex-row gap-2.5">
+                <div class="relative flex-1">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    <input type="search" id="market-search-input" oninput="handleMarketSearchInput(this.value)" placeholder="Cari produk (album, photocard, merch...)" class="w-full pl-10 pr-3 py-2.5 sm:py-3 rounded-2xl bg-white border-2 border-slate-200 focus:border-orange-500 outline-none text-xs sm:text-sm font-medium text-slate-800">
+                </div>
+                <select id="market-sort-input" onchange="handleMarketSortChange(this.value)" class="px-3 py-2.5 sm:py-3 rounded-2xl bg-white border-2 border-slate-200 focus:border-orange-500 outline-none text-xs sm:text-sm font-bold text-slate-700">
+                    <option value="newest">Terbaru</option>
+                    <option value="price_asc">Harga termurah</option>
+                    <option value="price_desc">Harga tertinggi</option>
+                    <option value="sold">Terlaris</option>
+                </select>
+            </div>
+
             <!-- Filter Kategori Produk -->
             <div id="market-categories-wrap" class="hidden space-y-2.5">
                 <p class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Kategori</p>
@@ -1356,12 +1370,11 @@
                 </div>
 
                 <div>
-                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Foto Produk</label>
-                    <input type="file" id="product-image-input" accept="image/*" onchange="handleProductImageChange(event)" class="w-full text-xs text-slate-600 file:mr-3 file:px-3.5 file:py-2 file:rounded-xl file:border-0 file:bg-orange-100 file:text-orange-700 file:text-xs file:font-extrabold file:cursor-pointer">
-                    <p class="text-[11px] text-slate-400 mt-1">JPG/PNG. Foto dikompres otomatis sebelum diunggah.</p>
-                    <div id="product-image-preview-wrap" class="hidden mt-2">
-                        <img id="product-image-preview" src="" alt="Pratinjau foto produk" class="w-full h-40 object-cover rounded-2xl border-2 border-white shadow-sm">
-                    </div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Foto Produk (bisa lebih dari satu)</label>
+                    <input type="file" id="product-images-input" accept="image/*" multiple onchange="handleProductImagesChange(event)" class="w-full text-xs text-slate-600 file:mr-3 file:px-3.5 file:py-2 file:rounded-xl file:border-0 file:bg-orange-100 file:text-orange-700 file:text-xs file:font-extrabold file:cursor-pointer">
+                    <p class="text-[11px] text-slate-400 mt-1">Foto pertama jadi gambar utama. JPG/PNG, dikompres otomatis. Upload foto baru akan menggantikan semua foto lama.</p>
+                    <div id="product-existing-thumbs" class="hidden grid grid-cols-4 gap-2 mt-2"></div>
+                    <div id="product-images-preview" class="hidden grid grid-cols-4 gap-2 mt-2"></div>
                 </div>
 
                 <div class="grid grid-cols-2 gap-4">
@@ -1504,6 +1517,53 @@
     </div>
 
     <!-- Checkout Marketplace (Customer) -->
+    <!-- Detail Produk (Customer) -->
+    <div id="product-detail-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border-2 border-orange-200 max-h-[92vh] overflow-y-auto">
+            <div class="relative bg-lilac-50">
+                <img id="detail-main-image" src="" alt="" class="hidden w-full h-60 sm:h-80 object-cover">
+                <div id="detail-no-image" class="w-full h-60 sm:h-80 flex flex-col items-center justify-center gap-2 text-lilac-300">
+                    <i data-lucide="image-off" class="w-10 h-10"></i>
+                    <span class="text-xs font-bold">Tanpa foto</span>
+                </div>
+                <span id="detail-soldout-badge" class="hidden absolute top-3 left-3 px-3 py-1 rounded-full bg-rose-600 text-white text-[11px] font-extrabold uppercase tracking-wide">Sold Out</span>
+                <button type="button" onclick="closeModal('product-detail-modal')" class="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/90 hover:bg-white text-slate-600 flex items-center justify-center shadow-sm transition">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div id="detail-thumbs" class="hidden flex gap-2 px-4 sm:px-6 pt-3 overflow-x-auto"></div>
+
+            <div class="p-5 sm:p-6 space-y-3">
+                <div id="detail-badges" class="flex flex-wrap gap-1.5"></div>
+                <h3 id="detail-name" class="font-display font-black text-xl sm:text-2xl text-slate-800 leading-snug"></h3>
+                <p id="detail-price" class="font-display font-black text-2xl text-orange-600"></p>
+                <p id="detail-desc" class="text-sm text-slate-600 whitespace-pre-line leading-relaxed"></p>
+                <p id="detail-meta" class="text-xs text-slate-400 font-semibold"></p>
+
+                <div id="detail-restock" class="hidden space-y-2 p-3.5 rounded-2xl bg-rose-50 border border-rose-200">
+                    <p class="text-xs font-bold text-rose-700">Barang ini sedang habis. Mau dikabari admin saat restock?</p>
+                    <div class="flex gap-2">
+                        <input type="text" id="detail-restock-input" maxlength="80" placeholder="LINE / WhatsApp kamu" class="flex-1 px-3.5 py-2.5 rounded-xl bg-white border-2 border-rose-200 focus:border-rose-400 outline-none text-xs font-bold text-slate-800">
+                        <button type="button" onclick="submitRestockRequest()" class="px-3.5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shrink-0 transition">Kabari Saya</button>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 pt-2">
+                    <button type="button" id="detail-cart-btn" onclick="addToCartFromDetail()" class="px-3.5 py-2.5 rounded-2xl bg-white border-2 border-orange-200 hover:bg-orange-50 text-orange-700 text-xs font-extrabold flex items-center gap-1.5 transition">
+                        <i data-lucide="shopping-cart" class="w-4 h-4"></i> Keranjang
+                    </button>
+                    <button type="button" id="detail-buy-btn" onclick="buyFromDetail()" class="flex-1 sm:flex-none px-5 py-2.5 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white text-xs font-extrabold shadow-sm transition">
+                        Beli Sekarang
+                    </button>
+                    <button type="button" onclick="shareProduct()" class="px-3.5 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold flex items-center gap-1.5 transition">
+                        <i data-lucide="share-2" class="w-4 h-4"></i> Bagikan
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Keranjang Belanja (Customer) -->
     <div id="cart-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
         <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border-2 border-orange-200 max-h-[90vh] overflow-y-auto">
@@ -1590,6 +1650,22 @@
                 <div>
                     <label class="block text-xs font-bold text-slate-600 mb-1.5">Catatan (opsional)</label>
                     <textarea id="checkout-note-input" rows="2" maxlength="200" placeholder="Warna pilihan, alamat, dll." class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-medium text-slate-800 resize-none"></textarea>
+                </div>
+
+                <div class="space-y-2">
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Kode voucher (opsional)</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="checkout-voucher-input" maxlength="32" placeholder="PROMO10" class="flex-1 px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold uppercase text-slate-800">
+                        <button type="button" onclick="applyVoucherCode()" class="px-4 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold shrink-0 transition">Terapkan</button>
+                    </div>
+                    <p id="checkout-voucher-msg" class="hidden text-[11px] font-bold"></p>
+                </div>
+
+                <div id="checkout-discount-row" class="hidden">
+                    <div class="flex items-center justify-between text-xs font-extrabold text-tosca-600 px-1">
+                        <span>Potongan voucher</span>
+                        <span id="checkout-discount">-Rp 0</span>
+                    </div>
                 </div>
 
                 <div class="flex items-center justify-between p-3.5 rounded-2xl bg-slate-50 border-2 border-slate-200">
@@ -1973,6 +2049,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=14" defer></script>
+    <script src="js/app.js?v=16" defer></script>
 </body>
 </html>

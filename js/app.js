@@ -14,11 +14,15 @@ let state = {
     formInvoiceKey: null,
     serverOffsetMs: 0,
     selectedProofFile: null,
-    productImageFile: null,
     checkoutProductId: null,
     checkoutMode: 'single',
     cart: loadCart(),
     marketCategory: 'ALL',
+    marketSearch: '',
+    marketSort: 'newest',
+    detailProductId: null,
+    productImageFiles: [],
+    voucher: { code: '', discount: 0 },
     marketSections: [],
     marketSectionItems: [],
     // Sengaja kosong: kalau data payment_settings gagal dimuat, customer tidak boleh
@@ -114,7 +118,13 @@ async function initApp() {
     const kodeParam = params.get('kode');
     const pageParam = params.get('page');
 
-    if (kodeParam) {
+    const produkParam = params.get('produk');
+
+    if (produkParam) {
+        // Deep link produk: produk sudah dimuat oleh fetchAllData() di atas.
+        switchPage('market');
+        openProductDetail(produkParam);
+    } else if (kodeParam) {
         switchPage('billing');
         document.getElementById('customer-invoice-code').value = kodeParam.toUpperCase();
         await lookupInvoiceByCode(kodeParam.toUpperCase());
@@ -2231,10 +2241,45 @@ function getMarketCategories() {
     return [...new Set(categories)].sort((a, b) => a.localeCompare(b, 'id'));
 }
 
+// Daftar semua foto produk: cover (image_url) + galeri (image_urls), tanpa duplikat.
+function getProductImages(product) {
+    if (!product) return [];
+    const list = [product.image_url, ...(Array.isArray(product.image_urls) ? product.image_urls : [])];
+    return [...new Set(list.map(safeHttpUrl).filter(Boolean))];
+}
+
 function getVisibleProducts() {
-    const base = getMarketBaseProducts();
-    if (state.marketCategory === 'ALL') return base;
-    return base.filter(p => (p.category || '').trim() === state.marketCategory);
+    const keyword = (state.marketSearch || '').trim().toLowerCase();
+    let list = getMarketBaseProducts();
+
+    if (state.marketCategory !== 'ALL') {
+        list = list.filter(p => (p.category || '').trim() === state.marketCategory);
+    }
+
+    if (keyword) {
+        list = list.filter(p =>
+            `${p.name || ''} ${p.category || ''} ${p.description || ''}`.toLowerCase().includes(keyword)
+        );
+    }
+
+    const sorted = list.slice();
+    switch (state.marketSort) {
+        case 'price_asc':  sorted.sort((a, b) => Number(a.price) - Number(b.price)); break;
+        case 'price_desc': sorted.sort((a, b) => Number(b.price) - Number(a.price)); break;
+        case 'sold':       sorted.sort((a, b) => (Number(b.sold_count) || 0) - (Number(a.sold_count) || 0)); break;
+        default:           sorted.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    }
+    return sorted;
+}
+
+function handleMarketSearchInput(value) {
+    state.marketSearch = value;
+    renderMarketplace();
+}
+
+function handleMarketSortChange(value) {
+    state.marketSort = value;
+    renderMarketplace();
 }
 
 function setMarketCategory(category) {
@@ -2652,6 +2697,9 @@ function renderMarketplace() {
                 : (showStock
                     ? `<span class="px-2.5 py-1 rounded-full bg-tosca-100 text-tosca-600 border border-tosca-200 text-[11px] font-extrabold">Stok ${stock}</span>`
                     : ''),
+            (showStock && !soldOut && stock === 1)
+                ? '<span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-700 border border-amber-200 text-[11px] font-extrabold">Sisa 1</span>'
+                : '',
             nonaktif ? '<span class="px-2.5 py-1 rounded-full bg-slate-200 text-slate-600 border border-slate-300 text-[11px] font-extrabold">Nonaktif</span>' : ''
         ].join('');
 
@@ -2675,7 +2723,7 @@ function renderMarketplace() {
 
         return `
             <article class="clean-card rounded-3xl overflow-hidden flex flex-col ${nonaktif ? 'opacity-70 border-dashed' : ''}">
-                <div class="relative bg-lilac-50">
+                <div class="relative bg-lilac-50 cursor-pointer" onclick="openProductDetail('${product.id}')">
                     ${media}
                     <div class="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">${badges}</div>
                 </div>
@@ -2697,7 +2745,7 @@ function openProductModal(id) {
     if (!state.user) return;
     const product = id ? state.products.find(p => p.id === id) : null;
 
-    state.productImageFile = null;
+    state.productImageFiles = [];
     document.getElementById('product-modal-title').textContent = product ? 'Edit Produk' : 'Tambah Produk';
     document.getElementById('product-id-input').value = product ? product.id : '';
     document.getElementById('product-name-input').value = product ? product.name : '';
@@ -2710,34 +2758,45 @@ function openProductModal(id) {
     document.getElementById('product-desc-input').value = product ? (product.description || '') : '';
     document.getElementById('product-image-url-input').value = product ? (product.image_url || '') : '';
     document.getElementById('product-active-input').checked = product ? Boolean(product.is_active) : true;
-    document.getElementById('product-image-input').value = '';
+    document.getElementById('product-images-input').value = '';
+    renderProductImageFilesPreview();
 
-    const previewWrap = document.getElementById('product-image-preview-wrap');
-    const preview = document.getElementById('product-image-preview');
-    const existingImage = product ? safeHttpUrl(product.image_url) : '';
-    if (existingImage) {
-        preview.src = existingImage;
-        previewWrap.classList.remove('hidden');
-    } else {
-        preview.src = '';
-        previewWrap.classList.add('hidden');
+    const existingWrap = document.getElementById('product-existing-thumbs');
+    if (existingWrap) {
+        const existingImages = product ? getProductImages(product) : [];
+        existingWrap.innerHTML = existingImages
+            .map(url => `<img src="${escapeHtml(url)}" alt="" class="w-full h-16 object-cover rounded-xl border border-slate-200">`)
+            .join('');
+        existingWrap.classList.toggle('hidden', existingImages.length === 0);
     }
 
     openModal('product-modal');
 }
 
-function handleProductImageChange(e) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    state.productImageFile = file;
+function handleProductImagesChange(e) {
+    state.productImageFiles = Array.from(e.target.files || []).slice(0, 6);
 
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-        document.getElementById('product-image-preview').src = ev.target.result;
-        document.getElementById('product-image-preview-wrap').classList.remove('hidden');
-    };
-    reader.onerror = () => showToast('Gagal membaca file gambar. Coba pilih file lain.', 'error');
-    reader.readAsDataURL(file);
+    if (state.productImageFiles.length > 6) {
+        showToast('Maksimal 6 foto per produk.', 'error');
+    }
+
+    renderProductImageFilesPreview();
+}
+
+function renderProductImageFilesPreview() {
+    const wrap = document.getElementById('product-images-preview');
+    if (!wrap) return;
+
+    wrap.innerHTML = state.productImageFiles.map((file, index) => {
+        const url = URL.createObjectURL(file);
+        return `
+            <div class="relative">
+                <img src="${url}" alt="" class="w-full h-16 object-cover rounded-xl border border-slate-200">
+                <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-900/70 text-white text-[9px] font-bold">${index === 0 ? 'Utama' : index + 1}</span>
+            </div>`;
+    }).join('');
+
+    wrap.classList.toggle('hidden', state.productImageFiles.length === 0);
 }
 
 async function handleSaveProduct(e) {
@@ -2754,17 +2813,26 @@ async function handleSaveProduct(e) {
     try {
         let imageUrl = document.getElementById('product-image-url-input').value.trim();
 
-        // Foto baru -> kompres lalu unggah ke folder products/ di bucket yang sama.
-        if (state.productImageFile) {
-            const blob = await compressImageToBlob(state.productImageFile, 1200, 0.82);
+        // Foto baru -> kompres lalu unggah semuanya ke folder products/ di bucket yang sama.
+        const uploadedUrls = [];
+        for (const file of state.productImageFiles) {
+            const blob = await compressImageToBlob(file, 1200, 0.82);
             const suffix = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
             const path = `products/${Date.now()}-${suffix}.jpg`;
             const { error: uploadError } = await sb.storage
                 .from(STORAGE_BUCKET)
                 .upload(path, blob, { contentType: 'image/jpeg', upsert: false });
             if (uploadError) throw uploadError;
-            imageUrl = sb.storage.from(STORAGE_BUCKET).getPublicUrl(path).data.publicUrl;
+            uploadedUrls.push(sb.storage.from(STORAGE_BUCKET).getPublicUrl(path).data.publicUrl);
         }
+
+        if (uploadedUrls.length > 0) {
+            imageUrl = uploadedUrls[0];
+        }
+
+        const finalImages = uploadedUrls.length > 0
+            ? uploadedUrls
+            : getProductImages({ image_url: imageUrl, image_urls: existingProduct?.image_urls || [] });
 
         const payload = {
             name: document.getElementById('product-name-input').value.trim(),
@@ -2776,6 +2844,7 @@ async function handleSaveProduct(e) {
             is_sold_out: document.getElementById('product-soldout-input').checked,
             show_stock: document.getElementById('product-showstock-input').checked,
             image_url: imageUrl || null,
+            image_urls: finalImages,
             is_active: document.getElementById('product-active-input').checked
         };
 
@@ -2786,11 +2855,13 @@ async function handleSaveProduct(e) {
         if (error) throw error;
 
         // Foto lama di storage ikut dibersihkan kalau sudah tidak dipakai lagi.
-        if (existingProduct && existingProduct.image_url && existingProduct.image_url !== imageUrl) {
-            await deleteStorageUrls([existingProduct.image_url]);
+        if (existingProduct) {
+            const keep = new Set([imageUrl, ...finalImages]);
+            const stale = getProductImages(existingProduct).filter(url => !keep.has(url));
+            if (stale.length > 0) await deleteStorageUrls(stale);
         }
 
-        state.productImageFile = null;
+        state.productImageFiles = [];
         closeModal('product-modal');
         await fetchAllData();
         showToast(id ? 'Produk diperbarui!' : 'Produk baru ditambahkan!');
@@ -2838,6 +2909,148 @@ async function toggleProductSoldOut(id) {
 
     await fetchAllData();
     showToast(product.is_sold_out ? 'Produk kembali tersedia.' : 'Produk ditandai sold out.');
+}
+
+// ==================== DETAIL PRODUK ====================
+function getDetailProduct() {
+    return state.products.find(p => p.id === state.detailProductId) || null;
+}
+
+function openProductDetail(productId) {
+    const product = state.products.find(p => p.id === productId);
+    if (!product) return;
+
+    state.detailProductId = productId;
+    renderProductDetail();
+    openModal('product-detail-modal');
+}
+
+function setDetailImage(src) {
+    const img = document.getElementById('detail-main-image');
+    const placeholder = document.getElementById('detail-no-image');
+    if (!img || !placeholder) return;
+
+    if (src) {
+        img.src = src;
+        img.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+    } else {
+        img.src = '';
+        img.classList.add('hidden');
+        placeholder.classList.remove('hidden');
+    }
+}
+
+function renderProductDetail() {
+    const product = getDetailProduct();
+    if (!product) return;
+
+    const images = getProductImages(product);
+    const stock = Number(product.stock) || 0;
+    const soldOut = Boolean(product.is_sold_out) || stock <= 0;
+    const showStock = product.show_stock !== false;
+    const category = (product.category || '').trim();
+
+    setDetailImage(images[0] || '');
+
+    const thumbsEl = document.getElementById('detail-thumbs');
+    if (thumbsEl) {
+        thumbsEl.innerHTML = images.length > 1
+            ? images.map((url, index) => `<button type="button" onclick="setDetailImage('${escapeHtml(url)}')" class="shrink-0 w-14 h-14 rounded-xl overflow-hidden border-2 ${index === 0 ? 'border-orange-400' : 'border-transparent'} hover:border-orange-300 transition"><img src="${escapeHtml(url)}" alt="" class="w-full h-full object-cover"></button>`).join('')
+            : '';
+        thumbsEl.classList.toggle('hidden', images.length <= 1);
+    }
+
+    const soldOutBadge = document.getElementById('detail-soldout-badge');
+    if (soldOutBadge) soldOutBadge.classList.toggle('hidden', !soldOut);
+
+    const badgesEl = document.getElementById('detail-badges');
+    if (badgesEl) {
+        badgesEl.innerHTML = [
+            category ? `<span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-extrabold">${escapeHtml(category)}</span>` : '',
+            soldOut
+                ? '<span class="px-2.5 py-1 rounded-full bg-rose-600 text-white text-[11px] font-extrabold uppercase">Sold Out</span>'
+                : (showStock ? `<span class="px-2.5 py-1 rounded-full bg-tosca-100 text-tosca-600 border border-tosca-200 text-[11px] font-extrabold">Stok ${stock}</span>` : '')
+        ].filter(Boolean).join('');
+    }
+
+    document.getElementById('detail-name').textContent = product.name || '';
+    document.getElementById('detail-price').textContent = formatRupiah(product.price);
+
+    const descEl = document.getElementById('detail-desc');
+    descEl.textContent = product.description || 'Tanpa deskripsi tambahan.';
+
+    const metaParts = [`${Number(product.sold_count) || 0} terjual`];
+    if (showStock && !soldOut) metaParts.push(`stok ${stock}`);
+    document.getElementById('detail-meta').textContent = metaParts.join(' · ');
+
+    const restockEl = document.getElementById('detail-restock');
+    if (restockEl) restockEl.classList.toggle('hidden', !soldOut || Boolean(state.user));
+
+    const buyBtn = document.getElementById('detail-buy-btn');
+    const cartBtn = document.getElementById('detail-cart-btn');
+    if (buyBtn) {
+        buyBtn.disabled = soldOut;
+        buyBtn.textContent = soldOut ? 'Sold Out' : 'Beli Sekarang';
+        buyBtn.classList.toggle('opacity-40', soldOut);
+        buyBtn.classList.toggle('cursor-not-allowed', soldOut);
+    }
+    if (cartBtn) {
+        cartBtn.disabled = soldOut;
+        cartBtn.classList.toggle('opacity-40', soldOut);
+        cartBtn.classList.toggle('cursor-not-allowed', soldOut);
+    }
+
+    lucide.createIcons();
+}
+
+function buyFromDetail() {
+    const product = getDetailProduct();
+    if (!product) return;
+    closeModal('product-detail-modal');
+    openCheckoutModal(product.id);
+}
+
+function addToCartFromDetail() {
+    const product = getDetailProduct();
+    if (!product) return;
+    addToCart(product.id);
+}
+
+// Link produk bisa dibagikan (?page=market&produk=<id>) untuk jualan di LINE/X.
+function getProductShareUrl(productId) {
+    const base = String(typeof SITE_URL === 'string' ? SITE_URL : '').trim().replace(/\/+$/, '')
+        || `${window.location.origin}${window.location.pathname.replace(/index\.html$/i, '').replace(/\/+$/, '')}`;
+    return `${base}/?page=market&produk=${encodeURIComponent(productId)}`;
+}
+
+function shareProduct() {
+    const product = getDetailProduct();
+    if (!product) return;
+    copyText(getProductShareUrl(product.id), 'Link produk disalin — tinggal paste ke LINE/X!');
+}
+
+async function submitRestockRequest() {
+    const product = getDetailProduct();
+    if (!product || !sb) return;
+
+    const input = document.getElementById('detail-restock-input');
+    const contact = (input?.value || '').trim();
+    if (!contact) {
+        showToast('Isi LINE/WhatsApp kamu dulu ya.', 'error');
+        input?.focus();
+        return;
+    }
+
+    try {
+        const { error } = await sb.rpc('request_restock', { p_product_id: product.id, p_contact: contact });
+        if (error) throw error;
+        if (input) input.value = '';
+        showToast('Siap! Admin akan kabari kamu saat produk ini restock.');
+    } catch (err) {
+        console.error('Permintaan restock error:', err);
+        showToast(err?.message || 'Gagal mengirim permintaan.', 'error');
+    }
 }
 
 // ==================== KERANJANG ====================
@@ -3002,6 +3215,7 @@ function startCartCheckout() {
 
     state.checkoutMode = 'cart';
     state.checkoutProductId = null;
+    resetVoucher();
     closeModal('cart-modal');
     prepareCheckoutModal();
     openModal('market-checkout-modal');
@@ -3044,6 +3258,7 @@ function openCheckoutModal(productId) {
 
     state.checkoutProductId = productId;
     state.checkoutMode = 'single';
+    resetVoucher();
 
     const image = safeHttpUrl(product.image_url);
     const imageEl = document.getElementById('checkout-image');
@@ -3070,23 +3285,90 @@ function openCheckoutModal(productId) {
     openModal('market-checkout-modal');
 }
 
+// Subtotal sebelum voucher, dihitung dari isi keranjang atau qty pada mode satuan.
+function getCheckoutSubtotal() {
+    if (state.checkoutMode === 'cart') return getCartTotal();
+
+    const product = state.products.find(p => p.id === state.checkoutProductId);
+    if (!product) return 0;
+
+    const maxQty = Math.max(1, Number(product.stock) || 1);
+    const rawQty = Number(document.getElementById('checkout-qty')?.value) || 1;
+    const qty = Math.min(Math.max(1, Math.floor(rawQty)), maxQty);
+    return Number(product.price) * qty;
+}
+
 function updateCheckoutTotal() {
     const totalEl = document.getElementById('checkout-total');
     if (!totalEl) return;
 
-    if (state.checkoutMode === 'cart') {
-        totalEl.textContent = formatRupiah(getCartTotal());
+    const subtotal = getCheckoutSubtotal();
+    const discount = Math.min(subtotal, Math.max(0, Number(state.voucher.discount) || 0));
+
+    const discountRow = document.getElementById('checkout-discount-row');
+    const discountEl = document.getElementById('checkout-discount');
+    if (discountEl) discountEl.textContent = `-${formatRupiah(discount)}`;
+    if (discountRow) discountRow.classList.toggle('hidden', discount <= 0);
+
+    totalEl.textContent = formatRupiah(subtotal - discount);
+}
+
+function resetVoucher() {
+    state.voucher = { code: '', discount: 0 };
+
+    const input = document.getElementById('checkout-voucher-input');
+    if (input) input.value = '';
+
+    const msg = document.getElementById('checkout-voucher-msg');
+    if (msg) {
+        msg.textContent = '';
+        msg.classList.add('hidden');
+    }
+
+    updateCheckoutTotal();
+}
+
+// Potongan hanya untuk tampilan; server menghitung ulang saat pesanan dibuat.
+async function applyVoucherCode() {
+    if (!sb) return;
+
+    const input = document.getElementById('checkout-voucher-input');
+    const msg = document.getElementById('checkout-voucher-msg');
+    const code = (input?.value || '').trim().toUpperCase();
+
+    if (!code) {
+        showToast('Isi kode voucher dulu.', 'error');
         return;
     }
 
-    const product = state.products.find(p => p.id === state.checkoutProductId);
-    if (!product) return;
+    try {
+        const { data, error } = await sb.rpc('check_voucher', { p_code: code, p_total: getCheckoutSubtotal() });
+        if (error) throw error;
 
-    const maxQty = Math.max(1, Number(product.stock) || 1);
-    const rawQty = Number(document.getElementById('checkout-qty').value) || 1;
-    const qty = Math.min(Math.max(1, Math.floor(rawQty)), maxQty);
+        const row = Array.isArray(data) ? data[0] : data;
 
-    totalEl.textContent = formatRupiah(Number(product.price) * qty);
+        if (!row || row.valid !== true) {
+            state.voucher = { code: '', discount: 0 };
+            if (msg) {
+                msg.textContent = row?.message || 'Kode voucher tidak valid.';
+                msg.className = 'text-[11px] font-bold text-rose-600';
+                msg.classList.remove('hidden');
+            }
+            updateCheckoutTotal();
+            return;
+        }
+
+        state.voucher = { code, discount: Number(row.discount) || 0 };
+        if (msg) {
+            msg.textContent = `Voucher ${code} dipakai — hemat ${formatRupiah(state.voucher.discount)}`;
+            msg.className = 'text-[11px] font-bold text-tosca-600';
+            msg.classList.remove('hidden');
+        }
+        updateCheckoutTotal();
+    } catch (err) {
+        console.error('Cek voucher error:', err);
+        showToast(err?.message || 'Gagal memeriksa voucher.', 'error');
+    }
 }
 
 async function handleMarketOrder(e) {
@@ -3125,7 +3407,8 @@ async function handleMarketOrder(e) {
             p_items: items,
             p_customer_name: document.getElementById('checkout-name-input').value.trim(),
             p_contact: document.getElementById('checkout-contact-input').value.trim(),
-            p_note: document.getElementById('checkout-note-input').value.trim()
+            p_note: document.getElementById('checkout-note-input').value.trim(),
+            p_voucher_code: state.voucher.code || null
         });
         if (error) throw error;
 
@@ -3139,6 +3422,7 @@ async function handleMarketOrder(e) {
         }
         state.checkoutMode = 'single';
         state.checkoutProductId = null;
+        resetVoucher();
 
         await fetchAllData();
         showToast(`Pesanan dibuat! Kode tagihanmu: ${invoiceCode}`);
