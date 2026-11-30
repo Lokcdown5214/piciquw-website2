@@ -16,6 +16,7 @@ let state = {
     selectedProofFile: null,
     productImageFile: null,
     checkoutProductId: null,
+    marketCategory: 'ALL',
     // Sengaja kosong: kalau data payment_settings gagal dimuat, customer tidak boleh
     // melihat nomor rekening karangan. UI menampilkan pesan "hubungi admin" saja.
     paymentSettings: {
@@ -2117,8 +2118,50 @@ function escapeHtml(str) {
 // ==================== MARKETPLACE (READY STOCK) ====================
 // Customer memesan produk -> RPC create_marketplace_order membuat tagihan PCQ-MKT-...,
 // lalu pembayaran memakai alur Cek Tagihan yang sudah ada (QRIS/transfer + bukti bayar).
-function getVisibleProducts() {
+// Produk yang boleh dilihat (customer hanya melihat yang aktif; admin melihat semua).
+function getMarketBaseProducts() {
     return state.user ? state.products : state.products.filter(p => p.is_active);
+}
+
+function getMarketCategories() {
+    const categories = getMarketBaseProducts()
+        .map(p => (p.category || '').trim())
+        .filter(Boolean);
+    return [...new Set(categories)].sort((a, b) => a.localeCompare(b, 'id'));
+}
+
+function getVisibleProducts() {
+    const base = getMarketBaseProducts();
+    if (state.marketCategory === 'ALL') return base;
+    return base.filter(p => (p.category || '').trim() === state.marketCategory);
+}
+
+function setMarketCategory(category) {
+    state.marketCategory = category;
+    renderMarketplace();
+}
+
+// Chip kategori dibangun dari data produk, jadi admin tidak perlu mengurus daftar kategori terpisah.
+function renderMarketCategories() {
+    const wrap = document.getElementById('market-categories-wrap');
+    const container = document.getElementById('market-categories');
+    if (!wrap || !container) return;
+
+    const categories = getMarketCategories();
+    if (state.marketCategory !== 'ALL' && !categories.includes(state.marketCategory)) {
+        state.marketCategory = 'ALL';
+    }
+
+    const chips = [{ key: 'ALL', label: 'Semua' }, ...categories.map(c => ({ key: c, label: c }))];
+    wrap.classList.toggle('hidden', chips.length <= 1);
+
+    container.innerHTML = chips.map(chip => {
+        const active = state.marketCategory === chip.key;
+        const style = active
+            ? 'bg-orange-500 text-white border-orange-500 shadow-sm'
+            : 'bg-white text-slate-600 border-slate-200 hover:border-orange-300 hover:bg-orange-50';
+        return `<button type="button" data-market-category="${escapeHtml(chip.key)}" class="${style} px-3.5 sm:px-4 py-2 rounded-full border-2 text-[11px] sm:text-sm font-extrabold transition whitespace-nowrap">${escapeHtml(chip.label)}</button>`;
+    }).join('');
 }
 
 function renderMarketplace() {
@@ -2128,9 +2171,22 @@ function renderMarketplace() {
     if (!grid || !emptyState || !adminPanel) return;
 
     adminPanel.classList.toggle('hidden', !state.user);
+    renderMarketCategories();
 
     const products = getVisibleProducts();
     emptyState.classList.toggle('hidden', products.length > 0);
+
+    const emptyTitle = document.getElementById('product-empty-title');
+    const emptyDesc = document.getElementById('product-empty-desc');
+    if (emptyTitle && emptyDesc) {
+        const isFiltered = state.marketCategory !== 'ALL';
+        emptyTitle.textContent = isFiltered
+            ? `Belum ada produk di kategori "${state.marketCategory}"`
+            : 'Belum ada produk ready stock';
+        emptyDesc.textContent = isFiltered
+            ? 'Coba pilih kategori lain, atau kembali ke "Semua" untuk melihat semua produk.'
+            : 'Pantau terus halaman ini, atau cek update di LINE/X admin ya ✨';
+    }
 
     grid.innerHTML = products.map(product => {
         const image = safeHttpUrl(product.image_url);
@@ -2142,7 +2198,10 @@ function renderMarketplace() {
             ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(product.name)}" loading="lazy" class="w-full h-44 sm:h-52 object-cover">`
             : `<div class="w-full h-44 sm:h-52 flex flex-col items-center justify-center gap-2 text-lilac-300 bg-lilac-50"><i data-lucide="image-off" class="w-9 h-9"></i><span class="text-[11px] font-bold">Tanpa foto</span></div>`;
 
+        const category = (product.category || '').trim();
+
         const badges = [
+            category ? `<span class="px-2.5 py-1 rounded-full bg-white/90 text-slate-600 border border-slate-200 text-[11px] font-extrabold">${escapeHtml(category)}</span>` : '',
             habis
                 ? '<span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-extrabold">Stok Habis</span>'
                 : `<span class="px-2.5 py-1 rounded-full bg-tosca-100 text-tosca-700 border border-tosca-200 text-[11px] font-extrabold">Stok ${stock}</span>`,
@@ -2190,6 +2249,7 @@ function openProductModal(id) {
     document.getElementById('product-name-input').value = product ? product.name : '';
     document.getElementById('product-price-input').value = product ? Number(product.price) : '';
     document.getElementById('product-stock-input').value = product ? Number(product.stock) : '';
+    document.getElementById('product-category-input').value = product ? (product.category || '') : '';
     document.getElementById('product-desc-input').value = product ? (product.description || '') : '';
     document.getElementById('product-image-url-input').value = product ? (product.image_url || '') : '';
     document.getElementById('product-active-input').checked = product ? Boolean(product.is_active) : true;
@@ -2249,6 +2309,7 @@ async function handleSaveProduct(e) {
 
         const payload = {
             name: document.getElementById('product-name-input').value.trim(),
+            category: document.getElementById('product-category-input').value.trim(),
             description: document.getElementById('product-desc-input').value.trim(),
             price: Number(document.getElementById('product-price-input').value) || 0,
             stock: Math.max(0, Math.floor(Number(document.getElementById('product-stock-input').value) || 0)),
@@ -2406,6 +2467,12 @@ async function syncServerTime() {
 // Satu handler klik untuk tombol yang membawa data dari database lewat data-attribute,
 // sehingga tidak ada lagi nilai dari database yang disisipkan ke dalam atribut onclick.
 document.addEventListener('click', (e) => {
+    const categoryChip = e.target.closest('[data-market-category]');
+    if (categoryChip) {
+        setMarketCategory(categoryChip.dataset.marketCategory);
+        return;
+    }
+
     const el = e.target.closest('[data-copy], [data-lightbox], [data-delete-type]');
     if (!el) return;
     if (el.hasAttribute('data-copy')) {

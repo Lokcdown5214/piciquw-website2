@@ -40,7 +40,7 @@
     <script src="js/config.js?v=4"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=4">
+    <link rel="stylesheet" href="css/tailwind.css?v=5">
     <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -1001,12 +1001,18 @@
                 </div>
             </div>
 
+            <!-- Filter Kategori Produk -->
+            <div id="market-categories-wrap" class="hidden space-y-2.5">
+                <p class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Kategori</p>
+                <div id="market-categories" class="flex flex-wrap items-center gap-2"></div>
+            </div>
+
             <div id="product-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6"></div>
 
             <div id="product-empty" class="hidden clean-card rounded-3xl p-8 sm:p-10 text-center space-y-2">
                 <div class="text-4xl">🛍️</div>
-                <p class="font-display font-black text-slate-700">Belum ada produk ready stock</p>
-                <p class="text-xs sm:text-sm text-slate-500">Pantau terus halaman ini, atau cek update di LINE/X admin ya ✨</p>
+                <p id="product-empty-title" class="font-display font-black text-slate-700">Belum ada produk ready stock</p>
+                <p id="product-empty-desc" class="text-xs sm:text-sm text-slate-500">Pantau terus halaman ini, atau cek update di LINE/X admin ya ✨</p>
             </div>
         </section>
 
@@ -1296,6 +1302,19 @@
                 <div>
                     <label class="block text-xs font-bold text-slate-600 mb-1.5">Nama Produk</label>
                     <input type="text" id="product-name-input" required maxlength="120" placeholder="Contoh: Album Photocard Set — Ready" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-bold text-slate-800">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Kategori (opsional)</label>
+                    <input type="text" id="product-category-input" list="product-category-options" maxlength="40" placeholder="Album / Photocard / Merch" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-bold text-slate-800">
+                    <datalist id="product-category-options">
+                        <option value="Album"></option>
+                        <option value="Photocard"></option>
+                        <option value="Season's Greetings"></option>
+                        <option value="Merch"></option>
+                        <option value="DCO &amp; Objekt"></option>
+                    </datalist>
+                    <p class="text-[11px] text-slate-400 mt-1">Dipakai sebagai filter di halaman marketplace. Kosongkan kalau tidak perlu.</p>
                 </div>
 
                 <div class="grid grid-cols-2 gap-4">
@@ -1766,6 +1785,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=7" defer></script>
+    <script src="js/app.js?v=8" defer></script>
 </body>
 </html>

@@ -167,6 +167,7 @@ create index if not exists proof_uploads_object_idx
 create table if not exists public.products (
     id                 uuid primary key default gen_random_uuid(),
     name               text not null,
+    category           text not null default '',
     description        text not null default '',
     price              numeric not null default 0 check (price >= 0),
     stock              integer not null default 0 check (stock >= 0),
@@ -175,6 +176,7 @@ create table if not exists public.products (
     created_at         timestamptz not null default now(),
     updated_at_server  timestamptz not null default now()
 );
+alter table public.products add column if not exists category          text not null default '';
 alter table public.products add column if not exists description       text not null default '';
 alter table public.products add column if not exists price             numeric not null default 0;
 alter table public.products add column if not exists stock             integer not null default 0;
