@@ -11,6 +11,9 @@ let state = {
     batches: [],
     invoices: [],
     products: [],
+    productVariants: [],
+    detailVariantId: null,
+    checkoutVariantId: null,
     adminInvoiceFilter: 'ALL',
     activeCustomerInvoice: null,
     formInvoiceKey: null,
@@ -224,11 +227,12 @@ async function fetchAdminExtras() {
 async function fetchAllData() {
     if (!sb) return;
     try {
-        const [batchesRes, settingsRes, paymentRes, productsRes, sectionsRes, sectionItemsRes, qnaCatsRes, qnaItemsRes] = await Promise.all([
+        const [batchesRes, settingsRes, paymentRes, productsRes, variantsRes, sectionsRes, sectionItemsRes, qnaCatsRes, qnaItemsRes] = await Promise.all([
             sb.from('batches').select('*'),
             sb.from('country_settings').select('*'),
             sb.from('payment_settings').select('*').eq('id', 'default').maybeSingle(),
             sb.from('products').select('*').order('created_at', { ascending: false }),
+            sb.from('product_variants').select('*').order('display_order', { ascending: true }),
             sb.from('market_sections').select('*').order('display_order', { ascending: true }),
             sb.from('market_section_products').select('*'),
             sb.from('qna_categories').select('*').order('display_order', { ascending: true }),
@@ -238,6 +242,7 @@ async function fetchAllData() {
         // Produk marketplace dibuat non-fatal: kalau tabelnya belum ada / gagal dimuat,
         // batch & tagihan tetap jalan (marketplace cuma tampil kosong).
         if (productsRes.error) console.warn('Gagal memuat produk marketplace:', productsRes.error.message);
+        if (variantsRes.error) console.warn('Gagal memuat varian produk:', variantsRes.error.message);
         if (sectionsRes.error) console.warn('Gagal memuat baris rekomendasi:', sectionsRes.error.message);
         if (sectionItemsRes.error) console.warn('Gagal memuat isi baris rekomendasi:', sectionItemsRes.error.message);
         if (qnaCatsRes.error) console.warn('Gagal memuat kategori QnA:', qnaCatsRes.error.message);
@@ -266,6 +271,7 @@ async function fetchAllData() {
         }
 
         if (productsRes.data) state.products = productsRes.data;
+        if (variantsRes.data) state.productVariants = variantsRes.data;
         if (sectionsRes.data) state.marketSections = sectionsRes.data;
         if (sectionItemsRes.data) state.marketSectionItems = sectionItemsRes.data;
         if (qnaCatsRes.data) state.qnaCategories = qnaCatsRes.data;
@@ -327,6 +333,7 @@ function setupRealtimeSubscriptions() {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices' }, () => scheduleFetchAllData())
         .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_settings' }, () => scheduleFetchAllData())
         .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => scheduleFetchAllData())
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'product_variants' }, () => scheduleFetchAllData())
         .on('postgres_changes', { event: '*', schema: 'public', table: 'market_sections' }, () => scheduleFetchAllData())
         .on('postgres_changes', { event: '*', schema: 'public', table: 'market_section_products' }, () => scheduleFetchAllData())
         .subscribe((status) => {
@@ -3372,6 +3379,23 @@ async function handleSaveSection(e) {
     }
 }
 
+// ==================== VARIAN PRODUK ====================
+// Satu produk bisa punya beberapa varian (mis. per member) dengan harga & stok sendiri.
+// Produk tanpa varian tetap memakai harga/stok di tabel products.
+function getProductVariants(productId) {
+    return state.productVariants
+        .filter(v => v.product_id === productId && v.is_active !== false)
+        .sort((a, b) => (Number(a.display_order) || 0) - (Number(b.display_order) || 0));
+}
+
+function getProductVariant(variantId) {
+    return state.productVariants.find(v => v.id === variantId) || null;
+}
+
+function hasProductVariants(product) {
+    return Boolean(product) && getProductVariants(product.id).length > 0;
+}
+
 function renderMarketplace() {
     const grid = document.getElementById('product-grid');
     const emptyState = document.getElementById('product-empty');
@@ -3413,9 +3437,11 @@ function renderMarketplace() {
             : `<div class="w-full h-44 sm:h-52 flex flex-col items-center justify-center gap-2 text-lilac-300 bg-lilac-50"><i data-lucide="image-off" class="w-9 h-9"></i><span class="text-[11px] font-bold">Tanpa foto</span></div>`;
 
         const category = (product.category || '').trim();
+        const variants = getProductVariants(product.id);
 
         const badges = [
             category ? `<span class="px-2.5 py-1 rounded-full bg-white/90 text-slate-600 border border-slate-200 text-[11px] font-extrabold">${escapeHtml(category)}</span>` : '',
+            variants.length > 0 ? `<span class="px-2.5 py-1 rounded-full bg-lilac-50 text-lilac-600 border border-lilac-200 text-[11px] font-extrabold">${variants.length} varian</span>` : '',
             soldOut
                 ? '<span class="px-2.5 py-1 rounded-full bg-rose-600 text-white border border-rose-700 text-[11px] font-extrabold uppercase tracking-wide">Sold Out</span>'
                 : (showStock
@@ -3455,7 +3481,7 @@ function renderMarketplace() {
                     <h3 class="font-display font-black text-base sm:text-lg text-slate-800 leading-snug">${escapeHtml(product.name)}</h3>
                     ${product.description ? `<p class="text-xs sm:text-sm text-slate-500 leading-relaxed whitespace-pre-line">${escapeHtml(product.description)}</p>` : ''}
                     <div class="mt-auto pt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-                        <span class="font-display font-black text-lg text-orange-600">${formatRupiah(product.price)}</span>
+                        <span class="font-display font-black text-lg text-orange-600">${variants.length > 0 ? `<span class="block text-[10px] font-bold uppercase tracking-wider text-slate-400">Mulai dari</span>` : ''}${formatRupiah(product.price)}</span>
                         ${action}
                     </div>
                 </div>
@@ -3463,6 +3489,84 @@ function renderMarketplace() {
     }).join('');
 
     lucide.createIcons();
+}
+
+// ==================== VARIAN PRODUK (ADMIN) ====================
+// Baris varian di form produk. Disimpan ke tabel product_variants saat produk disimpan.
+function renderProductVariantRows(variants) {
+    const wrap = document.getElementById('product-variant-rows');
+    if (!wrap) return;
+
+    wrap.innerHTML = '';
+    (variants || []).forEach(variant => addProductVariantRow(variant));
+    updateProductVariantSummary();
+}
+
+function addProductVariantRow(variant) {
+    const wrap = document.getElementById('product-variant-rows');
+    if (!wrap) return;
+
+    const row = document.createElement('div');
+    row.className = 'flex items-center gap-1.5';
+    row.dataset.variantId = variant?.id || '';
+    row.innerHTML = `
+        <input type="text" data-variant-name maxlength="80" placeholder="Nama varian (mis. JIYU SET)" value="${escapeHtml(variant?.name || '')}" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-orange-200 focus:border-orange-500 outline-none text-xs font-bold text-slate-800">
+        <input type="number" data-variant-price min="0" step="500" placeholder="Harga" value="${variant ? Number(variant.price) : ''}" class="w-24 px-2.5 py-2 rounded-xl bg-white border border-orange-200 focus:border-orange-500 outline-none text-xs font-extrabold text-slate-800">
+        <input type="number" data-variant-stock min="0" step="1" placeholder="Stok" value="${variant ? Number(variant.stock) : ''}" class="w-16 px-2.5 py-2 rounded-xl bg-white border border-orange-200 focus:border-orange-500 outline-none text-xs font-extrabold text-slate-800">
+        <button type="button" data-variant-remove class="w-8 h-8 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-black shrink-0 transition">✕</button>`;
+
+    wrap.appendChild(row);
+    updateProductVariantSummary();
+}
+
+function updateProductVariantSummary() {
+    const note = document.getElementById('product-variant-note');
+    if (!note) return;
+
+    const count = document.querySelectorAll('#product-variant-rows > div').length;
+    note.textContent = count > 0
+        ? `${count} varian. Harga produk = varian termurah, stok produk = total stok semua varian.`
+        : 'Kosongkan kalau produk ini tidak punya varian.';
+}
+
+function collectProductVariantRows() {
+    return Array.from(document.querySelectorAll('#product-variant-rows > div'))
+        .map(row => ({
+            id: row.dataset.variantId || null,
+            name: (row.querySelector('[data-variant-name]')?.value || '').trim(),
+            price: Math.max(0, Number(row.querySelector('[data-variant-price]')?.value) || 0),
+            stock: Math.max(0, Math.floor(Number(row.querySelector('[data-variant-stock]')?.value) || 0))
+        }))
+        .filter(variant => variant.name !== '');
+}
+
+async function syncProductVariants(productId, draft) {
+    const existing = state.productVariants.filter(v => v.product_id === productId);
+    const keepIds = new Set(draft.filter(v => v.id).map(v => v.id));
+    const removed = existing.filter(v => !keepIds.has(v.id)).map(v => v.id);
+
+    if (removed.length > 0) {
+        const { error } = await sb.from('product_variants').delete().in('id', removed);
+        if (error) throw error;
+    }
+
+    for (let index = 0; index < draft.length; index += 1) {
+        const variant = draft[index];
+        const payload = {
+            product_id: productId,
+            name: variant.name,
+            price: variant.price,
+            stock: variant.stock,
+            display_order: index + 1,
+            is_active: true
+        };
+
+        const { error } = variant.id
+            ? await sb.from('product_variants').update(payload).eq('id', variant.id)
+            : await sb.from('product_variants').insert([payload]);
+
+        if (error) throw error;
+    }
 }
 
 function openProductModal(id) {
@@ -3484,6 +3588,7 @@ function openProductModal(id) {
     document.getElementById('product-active-input').checked = product ? Boolean(product.is_active) : true;
     document.getElementById('product-images-input').value = '';
     renderProductImageFilesPreview();
+    renderProductVariantRows(product ? state.productVariants.filter(v => v.product_id === product.id) : []);
 
     const existingWrap = document.getElementById('product-existing-thumbs');
     if (existingWrap) {
@@ -3572,11 +3677,17 @@ async function handleSaveProduct(e) {
             is_active: document.getElementById('product-active-input').checked
         };
 
-        const { error } = id
-            ? await sb.from('products').update(payload).eq('id', id)
-            : await sb.from('products').insert([payload]);
+        const draftVariants = collectProductVariantRows();
+
+        // Produk disimpan lebih dulu supaya varian baru punya product_id yang pasti.
+        const { data: savedRow, error } = id
+            ? await sb.from('products').update(payload).eq('id', id).select('id').single()
+            : await sb.from('products').insert([payload]).select('id').single();
 
         if (error) throw error;
+
+        const productId = savedRow?.id || id;
+        if (productId) await syncProductVariants(productId, draftVariants);
 
         // Foto lama di storage ikut dibersihkan kalau sudah tidak dipakai lagi.
         if (existingProduct) {
@@ -3645,6 +3756,7 @@ function openProductDetail(productId) {
     if (!product) return;
 
     state.detailProductId = productId;
+    state.detailVariantId = null;   // mulai dari varian pertama yang masih ada stok
     renderProductDetail();
     openModal('product-detail-modal');
 }
@@ -3670,8 +3782,20 @@ function renderProductDetail() {
     if (!product) return;
 
     const images = getProductImages(product);
-    const stock = Number(product.stock) || 0;
-    const soldOut = Boolean(product.is_sold_out) || stock <= 0;
+
+    // Produk bervarian: harga & stok mengikuti varian yang dipilih.
+    const variants = getProductVariants(product.id);
+    const selectedVariant = variants.find(v => v.id === state.detailVariantId)
+        || variants.find(v => (Number(v.stock) || 0) > 0)
+        || variants[0]
+        || null;
+    if (selectedVariant) state.detailVariantId = selectedVariant.id;
+
+    const unitPrice = selectedVariant ? (Number(selectedVariant.price) || 0) : (Number(product.price) || 0);
+    const stock = selectedVariant ? (Number(selectedVariant.stock) || 0) : (Number(product.stock) || 0);
+    const soldOut = selectedVariant
+        ? stock <= 0
+        : (Boolean(product.is_sold_out) || stock <= 0);
     const showStock = product.show_stock !== false;
     const category = (product.category || '').trim();
 
@@ -3699,7 +3823,8 @@ function renderProductDetail() {
     }
 
     document.getElementById('detail-name').textContent = product.name || '';
-    document.getElementById('detail-price').textContent = formatRupiah(product.price);
+    document.getElementById('detail-price').textContent = formatRupiah(unitPrice);
+    renderDetailVariants(variants, selectedVariant, showStock);
 
     const descEl = document.getElementById('detail-desc');
     descEl.textContent = product.description || 'Tanpa deskripsi tambahan.';
@@ -3728,17 +3853,54 @@ function renderProductDetail() {
     lucide.createIcons();
 }
 
+// Daftar pilihan varian di halaman detail produk (mirip pilihan varian marketplace).
+function renderDetailVariants(variants, selectedVariant, showStock) {
+    const wrap = document.getElementById('detail-variants');
+    const list = document.getElementById('detail-variant-list');
+    const countEl = document.getElementById('detail-variant-count');
+    if (!wrap || !list) return;
+
+    wrap.classList.toggle('hidden', variants.length === 0);
+    if (countEl) countEl.textContent = variants.length > 0 ? `${variants.length} varian` : '';
+
+    list.innerHTML = variants.map(variant => {
+        const stock = Number(variant.stock) || 0;
+        const selected = Boolean(selectedVariant) && variant.id === selectedVariant.id;
+        const stockLabel = stock <= 0
+            ? 'Habis'
+            : (showStock ? (stock === 1 ? 'Sisa 1' : `Sisa ${stock}`) : 'Tersedia');
+
+        return `
+            <button type="button" data-variant-id="${escapeHtml(variant.id)}" class="w-full flex items-center gap-3 px-3.5 py-3 text-left transition ${selected ? 'bg-orange-50' : 'bg-white hover:bg-slate-50'} ${stock <= 0 ? 'opacity-55' : ''}">
+                <span class="w-4 h-4 rounded-full border-2 ${selected ? 'border-orange-500' : 'border-slate-300'} flex items-center justify-center shrink-0">
+                    ${selected ? '<span class="w-2 h-2 rounded-full bg-orange-500"></span>' : ''}
+                </span>
+                <span class="min-w-0 flex-1 text-xs font-bold text-slate-700 truncate">${escapeHtml(variant.name)}</span>
+                <span class="text-right shrink-0">
+                    <span class="block text-xs font-extrabold text-slate-800">${formatRupiah(variant.price)}</span>
+                    <span class="block text-[11px] font-bold ${stock <= 0 ? 'text-rose-500' : 'text-tosca-600'}">${stockLabel}</span>
+                </span>
+            </button>`;
+    }).join('');
+}
+
+function selectProductVariant(variantId) {
+    if (!variantId || state.detailVariantId === variantId) return;
+    state.detailVariantId = variantId;
+    renderProductDetail();
+}
+
 function buyFromDetail() {
     const product = getDetailProduct();
     if (!product) return;
     closeModal('product-detail-modal');
-    openCheckoutModal(product.id);
+    openCheckoutModal(product.id, state.detailVariantId);
 }
 
 function addToCartFromDetail() {
     const product = getDetailProduct();
     if (!product) return;
-    addToCart(product.id);
+    addToCart(product.id, state.detailVariantId);
 }
 
 // Link produk bisa dibagikan (?page=market&produk=<id>) untuk jualan di LINE/X.
@@ -3780,13 +3942,22 @@ async function submitRestockRequest() {
 // ==================== KERANJANG ====================
 const CART_STORAGE_KEY = 'piciquw_cart';
 
+// Satu baris keranjang = produk + varian (produk tanpa varian: variant_id null).
+function cartKey(productId, variantId) {
+    return `${productId}::${variantId || ''}`;
+}
+
 function loadCart() {
     try {
         const raw = JSON.parse(localStorage.getItem(CART_STORAGE_KEY) || '[]');
         if (!Array.isArray(raw)) return [];
         return raw
             .filter(item => item && typeof item.product_id === 'string')
-            .map(item => ({ product_id: item.product_id, qty: Math.min(10, Math.max(1, Math.floor(Number(item.qty) || 1))) }))
+            .map(item => ({
+                product_id: item.product_id,
+                variant_id: (typeof item.variant_id === 'string' && item.variant_id) ? item.variant_id : null,
+                qty: Math.min(10, Math.max(1, Math.floor(Number(item.qty) || 1)))
+            }))
             .slice(0, 10);
     } catch (_) {
         return [];
@@ -3802,38 +3973,79 @@ function saveCart() {
     renderCartBadge();
 }
 
-// Hanya produk yang masih ada & aktif yang dihitung (produk terhapus tidak bikin error).
+// Hanya produk & varian yang masih ada dan aktif yang dihitung.
 function getCartRows() {
     return state.cart
-        .map(item => ({ ...item, product: state.products.find(p => p.id === item.product_id) }))
-        .filter(row => row.product && row.product.is_active !== false);
+        .map(item => ({
+            ...item,
+            product: state.products.find(p => p.id === item.product_id),
+            variant: item.variant_id ? getProductVariant(item.variant_id) : null
+        }))
+        .filter(row => row.product && row.product.is_active !== false)
+        .filter(row => row.variant_id
+            ? Boolean(row.variant) && row.variant.is_active !== false
+            : !hasProductVariants(row.product));
+}
+
+function getCartRowPrice(row) {
+    return Number(row.variant ? row.variant.price : row.product.price) || 0;
+}
+
+function getCartRowStock(row) {
+    return Math.max(0, Number(row.variant ? row.variant.stock : row.product.stock) || 0);
+}
+
+function getCartRowLabel(row) {
+    return row.variant ? `${row.product.name} — ${row.variant.name}` : row.product.name;
 }
 
 function pruneCart() {
     const rows = getCartRows();
-    if (rows.length !== state.cart.length) {
-        state.cart = rows.map(row => ({ product_id: row.product_id, qty: row.qty }));
+    const clean = rows.map(row => ({
+        product_id: row.product_id,
+        variant_id: row.variant_id || null,
+        qty: row.qty
+    }));
+
+    if (clean.length !== state.cart.length) {
+        state.cart = clean;
         saveCart();
     }
 }
 
 function getCartTotal() {
-    return getCartRows().reduce((sum, row) => sum + Number(row.product.price) * row.qty, 0);
+    return getCartRows().reduce((sum, row) => sum + getCartRowPrice(row) * row.qty, 0);
 }
 
-function addToCart(productId) {
+function addToCart(productId, variantId = null) {
     if (state.user) return;
 
     const product = state.products.find(p => p.id === productId);
     if (!product) return;
 
-    if (product.is_sold_out || (Number(product.stock) || 0) <= 0) {
-        showToast('Produk ini sedang sold out.', 'error');
+    const variants = getProductVariants(productId);
+
+    // Produk bervarian wajib dipilih variannya dulu di halaman detail.
+    if (variants.length > 0 && !variantId) {
+        openProductDetail(productId);
+        showToast('Pilih varian dulu ya, lalu klik Keranjang lagi.');
         return;
     }
 
-    const maxQty = Math.min(10, Math.max(1, Number(product.stock) || 1));
-    const existing = state.cart.find(item => item.product_id === productId);
+    const variant = variantId ? variants.find(v => v.id === variantId) : null;
+    if (variantId && !variant) return;
+
+    const stock = variant ? (Number(variant.stock) || 0) : (Number(product.stock) || 0);
+    const soldOut = variant ? stock <= 0 : (product.is_sold_out || stock <= 0);
+
+    if (soldOut) {
+        showToast(variant ? `Varian "${variant.name}" sedang habis.` : 'Produk ini sedang sold out.', 'error');
+        return;
+    }
+
+    const maxQty = Math.min(10, Math.max(1, stock));
+    const key = cartKey(productId, variant ? variant.id : null);
+    const existing = state.cart.find(item => cartKey(item.product_id, item.variant_id) === key);
 
     if (existing) {
         if (existing.qty >= maxQty) {
@@ -3843,30 +4055,30 @@ function addToCart(productId) {
         existing.qty += 1;
     } else {
         if (state.cart.length >= 10) {
-            showToast('Keranjang maksimal 10 produk per pesanan.', 'error');
+            showToast('Keranjang maksimal 10 item per pesanan.', 'error');
             return;
         }
-        state.cart.push({ product_id: productId, qty: 1 });
+        state.cart.push({ product_id: productId, variant_id: variant ? variant.id : null, qty: 1 });
     }
 
     saveCart();
     showToast('Ditambahkan ke keranjang 🛒');
 }
 
-function changeCartQty(productId, delta) {
-    const row = state.cart.find(item => item.product_id === productId);
+function changeCartQty(key, delta) {
+    const row = state.cart.find(item => cartKey(item.product_id, item.variant_id) === key);
     if (!row) return;
 
-    const product = state.products.find(p => p.id === productId);
-    const maxQty = Math.min(10, Math.max(1, Number(product?.stock) || 1));
+    const cartRow = getCartRows().find(item => cartKey(item.product_id, item.variant_id) === key);
+    const maxQty = Math.min(10, Math.max(1, cartRow ? getCartRowStock(cartRow) : 1));
     row.qty = Math.min(maxQty, Math.max(1, row.qty + delta));
 
     saveCart();
     renderCartModal();
 }
 
-function removeFromCart(productId) {
-    state.cart = state.cart.filter(item => item.product_id !== productId);
+function removeFromCart(key) {
+    state.cart = state.cart.filter(item => cartKey(item.product_id, item.variant_id) !== key);
     saveCart();
     renderCartModal();
 }
@@ -3902,8 +4114,10 @@ function renderCartModal() {
     emptyEl.classList.toggle('hidden', rows.length > 0);
     itemsEl.classList.toggle('hidden', rows.length === 0);
 
-    itemsEl.innerHTML = rows.map(({ product, qty }) => {
-        const maxQty = Math.min(10, Math.max(1, Number(product.stock) || 1));
+    itemsEl.innerHTML = rows.map(row => {
+        const { product, variant, qty } = row;
+        const key = cartKey(row.product_id, row.variant_id);
+        const maxQty = Math.min(10, Math.max(1, getCartRowStock(row)));
         const image = safeHttpUrl(product.image_url);
 
         return `
@@ -3913,14 +4127,15 @@ function renderCartModal() {
                     : '<div class="w-12 h-12 rounded-xl bg-slate-100 shrink-0"></div>'}
                 <div class="min-w-0 flex-1">
                     <p class="text-[11px] font-bold text-slate-800 truncate">${escapeHtml(product.name)}</p>
-                    <p class="text-[11px] font-extrabold text-orange-600">${formatRupiah(product.price)}</p>
+                    ${variant ? `<p class="text-[10px] font-bold text-slate-400 truncate">${escapeHtml(variant.name)}</p>` : ''}
+                    <p class="text-[11px] font-extrabold text-orange-600">${formatRupiah(getCartRowPrice(row))}</p>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
-                    <button type="button" onclick="changeCartQty('${product.id}', -1)" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-black">−</button>
+                    <button type="button" onclick="changeCartQty('${key}', -1)" class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-black">−</button>
                     <span class="w-6 text-center text-xs font-extrabold text-slate-700">${qty}</span>
-                    <button type="button" onclick="changeCartQty('${product.id}', 1)" ${qty >= maxQty ? 'disabled' : ''} class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-black disabled:opacity-30">+</button>
+                    <button type="button" onclick="changeCartQty('${key}', 1)" ${qty >= maxQty ? 'disabled' : ''} class="w-6 h-6 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-black disabled:opacity-30">+</button>
                 </div>
-                <button type="button" onclick="removeFromCart('${product.id}')" class="w-6 h-6 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-black shrink-0">✕</button>
+                <button type="button" onclick="removeFromCart('${key}')" class="w-6 h-6 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-black shrink-0">✕</button>
             </div>`;
     }).join('');
 
@@ -3959,10 +4174,10 @@ function prepareCheckoutModal() {
     if (itemsEl) {
         itemsEl.classList.toggle('hidden', !isCart);
         itemsEl.innerHTML = isCart
-            ? getCartRows().map(({ product, qty }) => `
+            ? getCartRows().map(row => `
                 <div class="flex items-center justify-between gap-2 text-[11px]">
-                    <span class="min-w-0 flex-1 text-slate-700 font-bold truncate">${escapeHtml(product.name)} <span class="text-slate-400">×${qty}</span></span>
-                    <span class="font-extrabold text-slate-800 shrink-0">${formatRupiah(Number(product.price) * qty)}</span>
+                    <span class="min-w-0 flex-1 text-slate-700 font-bold truncate">${escapeHtml(getCartRowLabel(row))} <span class="text-slate-400">×${row.qty}</span></span>
+                    <span class="font-extrabold text-slate-800 shrink-0">${formatRupiah(getCartRowPrice(row) * row.qty)}</span>
                 </div>`).join('')
             : '';
     }
@@ -3970,17 +4185,30 @@ function prepareCheckoutModal() {
     updateCheckoutTotal();
 }
 
-function openCheckoutModal(productId) {
+function openCheckoutModal(productId, variantId = null) {
     const product = state.products.find(p => p.id === productId);
     if (!product) return;
 
+    const variants = getProductVariants(productId);
+    if (variants.length > 0 && !variantId) {
+        openProductDetail(productId);
+        showToast('Pilih varian dulu ya, lalu klik Beli Sekarang.');
+        return;
+    }
+
+    const variant = variantId ? variants.find(v => v.id === variantId) : null;
+    if (variantId && !variant) return;
+
+    const stock = variant ? (Number(variant.stock) || 0) : (Number(product.stock) || 0);
+
     // Pengaman tambahan: tombol memang sudah disabled, tapi state bisa berubah (realtime).
-    if (product.is_sold_out || (Number(product.stock) || 0) <= 0) {
-        showToast('Produk ini sedang sold out.', 'error');
+    if (variant ? stock <= 0 : (product.is_sold_out || stock <= 0)) {
+        showToast(variant ? `Varian "${variant.name}" sedang habis.` : 'Produk ini sedang sold out.', 'error');
         return;
     }
 
     state.checkoutProductId = productId;
+    state.checkoutVariantId = variant ? variant.id : null;
     state.checkoutMode = 'single';
     resetVoucher();
 
@@ -3995,15 +4223,22 @@ function openCheckoutModal(productId) {
     }
 
     document.getElementById('checkout-name').textContent = product.name;
-    document.getElementById('checkout-price').textContent = formatRupiah(product.price);
+
+    const variantEl = document.getElementById('checkout-variant');
+    if (variantEl) {
+        variantEl.textContent = variant ? `Varian: ${variant.name}` : '';
+        variantEl.classList.toggle('hidden', !variant);
+    }
+
+    document.getElementById('checkout-price').textContent = formatRupiah(variant ? variant.price : product.price);
     const checkoutStockEl = document.getElementById('checkout-stock');
     if (checkoutStockEl) {
-        checkoutStockEl.textContent = `Stok tersedia: ${Number(product.stock) || 0}`;
+        checkoutStockEl.textContent = `Stok tersedia: ${stock}`;
         checkoutStockEl.classList.toggle('hidden', product.show_stock === false);
     }
 
     const qtyInput = document.getElementById('checkout-qty');
-    qtyInput.max = String(Math.max(1, Number(product.stock) || 1));
+    qtyInput.max = String(Math.max(1, stock));
     qtyInput.value = '1';
     prepareCheckoutModal();
     openModal('market-checkout-modal');
@@ -4016,10 +4251,12 @@ function getCheckoutSubtotal() {
     const product = state.products.find(p => p.id === state.checkoutProductId);
     if (!product) return 0;
 
-    const maxQty = Math.max(1, Number(product.stock) || 1);
+    const variant = state.checkoutVariantId ? getProductVariant(state.checkoutVariantId) : null;
+    const unitPrice = Number(variant ? variant.price : product.price) || 0;
+    const maxQty = Math.max(1, Number(variant ? variant.stock : product.stock) || 1);
     const rawQty = Number(document.getElementById('checkout-qty')?.value) || 1;
     const qty = Math.min(Math.max(1, Math.floor(rawQty)), maxQty);
-    return Number(product.price) * qty;
+    return unitPrice * qty;
 }
 
 function updateCheckoutTotal() {
@@ -4104,12 +4341,17 @@ async function handleMarketOrder(e) {
 
     let items = [];
     if (isCart) {
-        items = getCartRows().map(row => ({ product_id: row.product_id, qty: row.qty }));
+        items = getCartRows().map(row => ({
+            product_id: row.product_id,
+            variant_id: row.variant_id || null,
+            qty: row.qty
+        }));
     } else if (product) {
         const qtyInput = document.getElementById('checkout-qty');
-        const maxQty = Math.max(1, Number(product.stock) || 1);
+        const variant = state.checkoutVariantId ? getProductVariant(state.checkoutVariantId) : null;
+        const maxQty = Math.max(1, Number(variant ? variant.stock : product.stock) || 1);
         const qty = Math.min(Math.max(1, Math.floor(Number(qtyInput.value) || 1)), maxQty);
-        items = [{ product_id: product.id, qty }];
+        items = [{ product_id: product.id, variant_id: variant ? variant.id : null, qty }];
     }
 
     if (items.length === 0) {
@@ -4146,6 +4388,7 @@ async function handleMarketOrder(e) {
         }
         state.checkoutMode = 'single';
         state.checkoutProductId = null;
+        state.checkoutVariantId = null;
         resetVoucher();
 
         await fetchAllData();
@@ -4200,6 +4443,20 @@ async function syncServerTime() {
 // Satu handler klik untuk tombol yang membawa data dari database lewat data-attribute,
 // sehingga tidak ada lagi nilai dari database yang disisipkan ke dalam atribut onclick.
 document.addEventListener('click', (e) => {
+    const variantRemove = e.target.closest('[data-variant-remove]');
+    if (variantRemove) {
+        variantRemove.parentElement?.remove();
+        updateProductVariantSummary();
+        return;
+    }
+
+    // Pilihan varian hanya di halaman detail produk (baris varian admin memakai data-variant-id juga).
+    const variantPick = e.target.closest('#detail-variant-list [data-variant-id]');
+    if (variantPick) {
+        selectProductVariant(variantPick.dataset.variantId);
+        return;
+    }
+
     const categoryChip = e.target.closest('[data-market-category]');
     if (categoryChip) {
         setMarketCategory(categoryChip.dataset.marketCategory);

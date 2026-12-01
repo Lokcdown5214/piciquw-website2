@@ -209,6 +209,21 @@ alter table public.products add column if not exists is_sold_out       boolean n
 alter table public.products add column if not exists show_stock        boolean not null default true;
 alter table public.products add column if not exists updated_at_server timestamptz not null default now();
 
+-- 1h-2. Varian produk (mis. per member). Satu produk bisa punya banyak varian,
+--       masing-masing dengan harga & stok sendiri.
+create table if not exists public.product_variants (
+    id            uuid primary key default gen_random_uuid(),
+    product_id    uuid not null references public.products (id) on delete cascade,
+    name          text not null,
+    price         numeric not null default 0 check (price >= 0),
+    stock         integer not null default 0 check (stock >= 0),
+    is_active     boolean not null default true,
+    display_order integer not null default 1,
+    created_at    timestamptz not null default now()
+);
+create index if not exists product_variants_product_idx
+    on public.product_variants (product_id, display_order);
+
 -- 1i. Catatan pembuatan pesanan marketplace (untuk membatasi spam pesanan)
 create table if not exists public.order_requests (
     id           bigint generated always as identity primary key,
@@ -398,6 +413,54 @@ create trigger trg_products_sold_out
 -- Rapikan data lama yang stoknya sudah 0 tapi belum ditandai sold out.
 update public.products set is_sold_out = true where stock <= 0 and not is_sold_out;
 
+-- Kalau produk punya varian, harga & stok produk mengikuti variannya:
+-- harga = varian aktif termurah, stok = total stok varian aktif. Dengan begitu
+-- badge stok / sold out di kartu produk tetap akurat tanpa logika tambahan.
+create or replace function public.sync_product_variant_totals()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+    v_pids  uuid[];
+    v_pid   uuid;
+    v_count integer;
+    v_price numeric;
+    v_stock integer;
+begin
+    -- DELETE tidak punya NEW; kalau varian dipindah produk, hitung ulang keduanya.
+    if tg_op = 'DELETE' then
+        v_pids := array[old.product_id];
+    elsif tg_op = 'UPDATE' and old.product_id <> new.product_id then
+        v_pids := array[old.product_id, new.product_id];
+    else
+        v_pids := array[new.product_id];
+    end if;
+
+    foreach v_pid in array v_pids loop
+        select count(*), min(v.price), coalesce(sum(v.stock), 0)
+          into v_count, v_price, v_stock
+          from public.product_variants v
+         where v.product_id = v_pid
+           and v.is_active;
+
+        if v_count > 0 then
+            update public.products p
+               set price = v_price,
+                   stock = v_stock
+             where p.id = v_pid;
+        end if;
+    end loop;
+
+    return null;
+end;
+$$;
+
+drop trigger if exists trg_variants_sync_product on public.product_variants;
+create trigger trg_variants_sync_product
+    after insert or update or delete on public.product_variants
+    for each row execute function public.sync_product_variant_totals();
+
 drop function if exists public.set_batch_updated_at_server();
 
 -- 1f. Isi kolom waktu server untuk data lama (best effort dari teks lama
@@ -459,7 +522,7 @@ begin
     for r in
         select policyname, tablename from pg_policies
          where schemaname = 'public'
-           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'order_requests', 'market_sections', 'market_section_products', 'vouchers', 'restock_requests', 'qna_categories', 'qna_items')
+           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'product_variants', 'order_requests', 'market_sections', 'market_section_products', 'vouchers', 'restock_requests', 'qna_categories', 'qna_items')
     loop
         execute format('drop policy %I on public.%I', r.policyname, r.tablename);
     end loop;
@@ -481,6 +544,7 @@ alter table public.invoices               enable row level security;
 alter table public.invoice_lookup_misses  enable row level security;   -- hanya admin yang bisa membaca (lihat policy di bawah)
 alter table public.proof_uploads          enable row level security;   -- tanpa policy: hanya lewat fungsi
 alter table public.products               enable row level security;
+alter table public.product_variants       enable row level security;
 alter table public.order_requests         enable row level security;   -- tanpa policy: hanya lewat fungsi
 alter table public.market_sections        enable row level security;
 alter table public.market_section_products enable row level security;
@@ -516,6 +580,15 @@ create policy "products_baca_publik" on public.products
     for select to anon, authenticated
     using (is_active or (select public.is_admin()));
 create policy "products_admin_semua" on public.products
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
+-- Varian produk: pengunjung hanya melihat varian aktif dari produk yang tampil,
+-- admin mengelola semuanya.
+create policy "product_variants_baca_publik" on public.product_variants
+    for select to anon, authenticated
+    using (is_active or (select public.is_admin()));
+create policy "product_variants_admin_semua" on public.product_variants
     for all to authenticated
     using ((select public.is_admin())) with check ((select public.is_admin()));
 
@@ -580,6 +653,9 @@ revoke all on public.order_requests from anon, authenticated;
 
 grant select on public.products to anon, authenticated;
 grant insert, update, delete on public.products to authenticated;
+
+grant select on public.product_variants to anon, authenticated;
+grant insert, update, delete on public.product_variants to authenticated;   -- dibatasi policy admin
 
 grant select on public.market_sections to anon, authenticated;
 grant insert, update, delete on public.market_sections to authenticated;
@@ -721,6 +797,10 @@ declare
     v_item       jsonb;
     v_item_count integer := 0;
     v_product    public.products;
+    v_variant    public.product_variants;
+    v_variant_id uuid;
+    v_price      numeric;
+    v_item_name  text;
     v_qty        integer;
     v_total      numeric := 0;
     v_desc       text := '';
@@ -767,6 +847,7 @@ begin
         end if;
 
         v_qty := greatest(1, least(99, coalesce((v_item ->> 'qty')::integer, 1)));
+        v_variant_id := null;
 
         select * into v_product
           from public.products p
@@ -784,19 +865,68 @@ begin
                 using errcode = 'P0001';
         end if;
 
-        if v_product.stock < v_qty then
-            raise exception 'Stok "%" tinggal % buah.', v_product.name, v_product.stock
-                using errcode = 'P0001';
+        if coalesce(btrim(v_item ->> 'variant_id'), '') <> '' then
+            if (v_item ->> 'variant_id') !~ '^[0-9a-fA-F-]{36}$' then
+                raise exception 'Data varian tidak valid.' using errcode = 'P0001';
+            end if;
+
+            select * into v_variant
+              from public.product_variants v
+             where v.id = (v_item ->> 'variant_id')::uuid
+               and v.product_id = v_product.id
+               and v.is_active
+             for update;
+
+            if not found then
+                raise exception 'Varian "%" sudah tidak tersedia. Muat ulang halaman lalu coba lagi.', v_product.name
+                    using errcode = 'P0001';
+            end if;
+
+            if v_variant.stock < v_qty then
+                raise exception 'Stok varian "%" tinggal % buah.', v_variant.name, v_variant.stock
+                    using errcode = 'P0001';
+            end if;
+
+            -- Stok varian berkurang; trigger trg_variants_sync_product otomatis
+            -- menjumlahkan ulang stok & harga produk induknya.
+            update public.product_variants v
+               set stock = v.stock - v_qty
+             where v.id = v_variant.id;
+
+            v_variant_id := v_variant.id;
+            v_price      := v_variant.price;
+            v_item_name  := v_product.name || ' — ' || v_variant.name;
+        else
+            -- Produk bervarian wajib dipesan dengan varian yang jelas, supaya
+            -- stok yang dikurangi tidak salah varian.
+            if exists (
+                select 1 from public.product_variants v
+                 where v.product_id = v_product.id and v.is_active
+            ) then
+                raise exception 'Pilih varian "%" dulu sebelum memesan.', v_product.name
+                    using errcode = 'P0001';
+            end if;
+
+            if v_product.stock < v_qty then
+                raise exception 'Stok "%" tinggal % buah.', v_product.name, v_product.stock
+                    using errcode = 'P0001';
+            end if;
+
+            update public.products p
+               set stock = p.stock - v_qty
+             where p.id = v_product.id;
+
+            v_price     := v_product.price;
+            v_item_name := v_product.name;
         end if;
 
         update public.products p
-           set stock = p.stock - v_qty,
-               sold_count = p.sold_count + v_qty      -- "terjual" naik otomatis di baris rekomendasi
+           set sold_count = p.sold_count + v_qty      -- "terjual" naik otomatis di baris rekomendasi
          where p.id = v_product.id;
 
-        v_total := v_total + (v_product.price * v_qty);
+        v_total := v_total + (v_price * v_qty);
         v_desc := v_desc || case when v_desc = '' then '' else E'\n' end
-                  || v_product.name || ' x' || v_qty;
+                  || v_item_name || ' x' || v_qty;
     end loop;
 
     v_desc := v_desc || E'\nKontak: ' || v_contact;
@@ -1177,7 +1307,7 @@ declare
     t text;
 begin
     if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products', 'market_sections', 'market_section_products', 'vouchers', 'qna_categories', 'qna_items'] loop
+        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products', 'product_variants', 'market_sections', 'market_section_products', 'vouchers', 'qna_categories', 'qna_items'] loop
             if not exists (
                 select 1 from pg_publication_tables
                  where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
