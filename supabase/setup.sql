@@ -806,6 +806,11 @@ grant select, insert, update, delete on public.order_items to authenticated;   -
 
 grant execute on function public.is_admin() to anon, authenticated;
 
+-- Skrip lokal (backup & pengingat Telegram) memakai service_role, jadi butuh hak baca.
+-- service_role tetap melewati RLS, tapi tanpa grant ini PostgREST menolak dengan 42501.
+grant usage on schema public to service_role;
+grant select on all tables in schema public to service_role;
+
 
 -- ---------------------------------------------------------------------
 -- 4. FUNGSI UNTUK CUSTOMER (dipanggil website lewat sb.rpc)

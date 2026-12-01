@@ -73,8 +73,9 @@ async function fetchExpiringOrders(expiryHours) {
   const oldest = new Date(now - expiryHours * 3600 * 1000).toISOString();
   const newest = new Date(now - (expiryHours - remindWithinHours) * 3600 * 1000).toISOString();
 
+  // select=* supaya skrip tetap jalan walau kolom baru (unique_code) belum ada di database.
   const url =
-    `${baseUrl}/rest/v1/invoices?select=invoice_code,customer_name,amount,created_at,unique_code,status,batch_info` +
+    `${baseUrl}/rest/v1/invoices?select=*` +
     `&status=eq.Belum%20Bayar&batch_info=eq.Marketplace` +
     `&created_at=gte.${encodeURIComponent(oldest)}&created_at=lte.${encodeURIComponent(newest)}` +
     `&order=created_at.asc&limit=50`;
@@ -125,7 +126,7 @@ for (const inv of orders) {
     `<b>Pengingat pembayaran PICIQUW</b>\n` +
     `Kode: <code>${key}</code>\n` +
     `Nama: ${inv.customer_name || "-"}\n` +
-    `Total: <b>${rupiah(inv.amount)}</b> (termasuk kode unik ${inv.unique_code || 0})\n` +
+    `Total: <b>${rupiah(inv.amount)}</b>${inv.unique_code ? ` (termasuk kode unik ${inv.unique_code})` : ""}\n` +
     `Sisa waktu: ± ${minutesLeft} menit lagi\n\n` +
     `Selesaikan pembayaran sebelum pesanan dibatalkan otomatis ya.`;
 
