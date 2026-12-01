@@ -154,6 +154,13 @@ alter table public.invoices add column if not exists discount_amount  numeric no
 alter table public.invoices add column if not exists voucher_code     text not null default '';
 alter table public.invoices add column if not exists user_id          uuid references auth.users (id) on delete set null;
 create index if not exists invoices_user_idx on public.invoices (user_id, created_at desc);
+alter table public.invoices add column if not exists cancelled_at     timestamptz;
+alter table public.invoices add column if not exists tracking_number  text not null default '';
+
+-- Status baru "Dibatalkan" untuk pesanan marketplace yang tidak dibayar.
+alter table public.invoices drop constraint if exists invoices_status_check;
+alter table public.invoices add constraint invoices_status_check
+    check (status in ('Belum Bayar', 'Menunggu Verifikasi', 'Lunas', 'Bukti Ditolak', 'Dibatalkan'));
 alter table public.batches  add column if not exists note             text not null default '';
 alter table public.batches  add column if not exists updated_at       text;
 
@@ -319,6 +326,33 @@ create table if not exists public.audit_log (
 );
 create index if not exists audit_log_created_idx
     on public.audit_log (created_at desc);
+
+-- 1o. Profil customer (nama, kontak LINE/Telegram, alamat default).
+--     Dibuat otomatis oleh trigger saat akun baru mendaftar.
+create table if not exists public.profiles (
+    user_id         uuid primary key references auth.users (id) on delete cascade,
+    email           text not null default '',
+    full_name       text not null default '',
+    contact         text not null default '',        -- LINE ID / username Telegram / nomor WA
+    contact_channel text not null default 'line' check (contact_channel in ('line', 'telegram', 'wa')),
+    address         text not null default '',
+    created_at      timestamptz not null default now(),
+    updated_at      timestamptz not null default now()
+);
+
+-- 1p. Item pesanan marketplace (dipakai untuk mengembalikan stok saat pesanan dibatalkan).
+create table if not exists public.order_items (
+    id           bigint generated always as identity primary key,
+    invoice_code text not null,
+    product_id   uuid references public.products (id) on delete set null,
+    variant_id   uuid references public.product_variants (id) on delete set null,
+    item_name    text not null default '',
+    unit_price   numeric not null default 0,
+    qty          integer not null default 1 check (qty > 0),
+    created_at   timestamptz not null default now()
+);
+create index if not exists order_items_invoice_idx
+    on public.order_items (invoice_code);
 
 -- Isi awal mengikuti QnA yang sebelumnya ditulis di js/content.js (hanya kalau kosong).
 do $$
@@ -540,7 +574,7 @@ begin
     for r in
         select policyname, tablename from pg_policies
          where schemaname = 'public'
-           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'product_variants', 'order_requests', 'market_sections', 'market_section_products', 'vouchers', 'restock_requests', 'qna_categories', 'qna_items', 'audit_log')
+           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'product_variants', 'order_requests', 'market_sections', 'market_section_products', 'vouchers', 'restock_requests', 'qna_categories', 'qna_items', 'audit_log', 'profiles', 'order_items')
     loop
         execute format('drop policy %I on public.%I', r.policyname, r.tablename);
     end loop;
@@ -573,6 +607,8 @@ alter table public.admins                 enable row level security;
 alter table public.qna_categories         enable row level security;
 alter table public.qna_items              enable row level security;
 alter table public.audit_log              enable row level security;   -- tanpa policy insert: hanya trigger
+alter table public.profiles               enable row level security;
+alter table public.order_items            enable row level security;   -- hanya admin
 
 
 -- Batch, status negara, info pembayaran: semua orang boleh melihat, hanya admin yang boleh mengubah
@@ -674,6 +710,25 @@ create policy "qna_items_admin_ubah" on public.qna_items
 create policy "audit_log_admin_baca" on public.audit_log
     for select to authenticated using ((select public.is_admin()));
 
+-- Profil: customer hanya bisa melihat & mengubah profilnya sendiri, admin melihat semua.
+create policy "profiles_baca_sendiri" on public.profiles
+    for select to authenticated
+    using (user_id = auth.uid() or (select public.is_admin()));
+create policy "profiles_tambah_sendiri" on public.profiles
+    for insert to authenticated with check (user_id = auth.uid());
+create policy "profiles_admin_semua" on public.profiles
+    for select to authenticated
+    using (public.is_admin());
+
+create policy "profiles_ubah_sendiri" on public.profiles
+    for update to authenticated
+    using (user_id = auth.uid() or (select public.is_admin()))
+    with check (user_id = auth.uid() or (select public.is_admin()));
+
+create policy "order_items_admin_semua" on public.order_items
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
 
 -- Hak dasar tabel (Supabase terbaru tidak selalu memberi hak otomatis)
 grant usage on schema public to anon, authenticated;
@@ -712,6 +767,11 @@ grant insert, update, delete on public.qna_categories, public.qna_items to authe
 
 revoke all on public.audit_log from anon, authenticated;
 grant select on public.audit_log to authenticated;   -- dibatasi policy admin di atas
+
+revoke all on public.profiles from anon;
+grant select, insert, update on public.profiles to authenticated;   -- dibatasi policy di atas
+revoke all on public.order_items from anon, authenticated;
+grant select, insert, update, delete on public.order_items to authenticated;   -- dibatasi policy admin
 
 grant execute on function public.is_admin() to anon, authenticated;
 
@@ -854,6 +914,7 @@ declare
     v_variant_id uuid;
     v_price      numeric;
     v_item_name  text;
+    v_ordered    jsonb := '[]'::jsonb;
     v_qty        integer;
     v_total      numeric := 0;
     v_desc       text := '';
@@ -975,6 +1036,7 @@ begin
                set stock = p.stock - v_qty
              where p.id = v_product.id;
 
+            v_variant_id := null;   -- penting: jangan bawa varian dari item sebelumnya
             v_price     := v_product.price;
             v_item_name := v_product.name;
         end if;
@@ -986,6 +1048,15 @@ begin
         v_total := v_total + (v_price * v_qty);
         v_desc := v_desc || case when v_desc = '' then '' else E'\n' end
                   || v_item_name || ' x' || v_qty;
+
+        -- Disimpan terstruktur supaya stok bisa dikembalikan saat pesanan dibatalkan.
+        v_ordered := v_ordered || jsonb_build_object(
+            'product_id', v_product.id,
+            'variant_id', v_variant_id,
+            'item_name',  v_item_name,
+            'unit_price', v_price,
+            'qty',        v_qty
+        );
     end loop;
 
     v_desc := v_desc || E'\nKontak: ' || v_contact;
@@ -1037,12 +1108,180 @@ begin
     insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc, discount_amount, voucher_code, user_id)
     values (v_code, v_name, 'Marketplace', v_total, 'Belum Bayar', v_desc, v_discount, case when v_discount > 0 then v_voucher_code else '' end, v_user);
 
+    insert into public.order_items (invoice_code, product_id, variant_id, item_name, unit_price, qty)
+    select v_code,
+           nullif(x ->> 'product_id', '')::uuid,
+           nullif(x ->> 'variant_id', '')::uuid,
+           coalesce(x ->> 'item_name', ''),
+           coalesce((x ->> 'unit_price')::numeric, 0),
+           coalesce((x ->> 'qty')::integer, 1)
+      from jsonb_array_elements(v_ordered) x;
+
     insert into public.order_requests (client_key, invoice_code) values (v_key, v_code);
     delete from public.order_requests d where d.created_at < now() - interval '7 days';
 
     return v_code;
 end;
 $$;
+
+-- 4i-1a. Kembalikan stok & kuota voucher untuk sebuah pesanan marketplace.
+--        Dipakai saat customer membatalkan pesanan atau saat kedaluwarsa otomatis.
+create or replace function public.restore_order_stock(p_code text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_item public.order_items;
+    v_voucher text;
+begin
+    for v_item in
+        select * from public.order_items oi where oi.invoice_code = p_code
+    loop
+        if v_item.variant_id is not null then
+            update public.product_variants v
+               set stock = v.stock + v_item.qty
+             where v.id = v_item.variant_id;
+        elsif v_item.product_id is not null then
+            update public.products p
+               set stock = p.stock + v_item.qty
+             where p.id = v_item.product_id;
+        end if;
+
+        if v_item.product_id is not null then
+            update public.products p
+               set sold_count = greatest(0, p.sold_count - v_item.qty)
+             where p.id = v_item.product_id;
+        end if;
+    end loop;
+
+    select i.voucher_code into v_voucher
+      from public.invoices i
+     where i.invoice_code = p_code;
+
+    if coalesce(v_voucher, '') <> '' then
+        update public.vouchers v
+           set used_count = greatest(0, v.used_count - 1)
+         where v.code = v_voucher;
+    end if;
+end;
+$$;
+
+-- 4i-1b. Customer membatalkan pesanannya sendiri selama belum dibayar.
+create or replace function public.cancel_marketplace_order(p_code text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_code text := upper(btrim(coalesce(p_code, '')));
+    v_inv  public.invoices;
+begin
+    if auth.uid() is null then
+        raise exception 'Masuk ke akun customer dulu untuk membatalkan pesanan.' using errcode = 'P0001';
+    end if;
+
+    select * into v_inv from public.invoices i where i.invoice_code = v_code for update;
+
+    if not found then
+        raise exception 'Pesanan tidak ditemukan.' using errcode = 'P0001';
+    end if;
+
+    if v_inv.user_id is distinct from auth.uid() then
+        raise exception 'Pesanan ini bukan milik akunmu.' using errcode = 'P0001';
+    end if;
+
+    if v_inv.status not in ('Belum Bayar', 'Bukti Ditolak') then
+        raise exception 'Pesanan berstatus "%" tidak bisa dibatalkan. Hubungi admin kalau perlu bantuan.', v_inv.status
+            using errcode = 'P0001';
+    end if;
+
+    perform public.restore_order_stock(v_code);
+
+    update public.invoices i
+       set status = 'Dibatalkan',
+           cancelled_at = now(),
+           lunas_at = null,
+           late_days = 0,
+           penalty_amount = 0
+     where i.id = v_inv.id;
+end;
+$$;
+
+-- 4i-1c. Batalkan otomatis pesanan marketplace yang tidak dibayar setelah N hari,
+--        supaya stok & kuota voucher tidak tertahan selamanya.
+create or replace function public.expire_unpaid_orders(p_days integer default 7)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_inv   public.invoices;
+    v_count integer := 0;
+begin
+    -- Pemanggilan dari cron berjalan tanpa JWT (auth.uid() null) dan tetap diizinkan.
+    if auth.uid() is not null and not public.is_admin() then
+        raise exception 'Hanya admin yang boleh menjalankan pembersihan pesanan.' using errcode = 'P0001';
+    end if;
+
+    for v_inv in
+        select * from public.invoices i
+         where i.batch_info = 'Marketplace'
+           and i.status = 'Belum Bayar'
+           and i.created_at < now() - make_interval(days => greatest(1, coalesce(p_days, 7)))
+         for update
+    loop
+        perform public.restore_order_stock(v_inv.invoice_code);
+
+        update public.invoices i
+           set status = 'Dibatalkan',
+               cancelled_at = now(),
+               late_days = 0,
+               penalty_amount = 0
+         where i.id = v_inv.id;
+
+        v_count := v_count + 1;
+    end loop;
+
+    return v_count;
+end;
+$$;
+
+-- 4i-1d. Profil otomatis untuk setiap akun customer baru + isi data akun lama.
+create or replace function public.handle_new_customer()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    insert into public.profiles (user_id, email, full_name)
+    values (new.id, coalesce(new.email, ''), coalesce(new.raw_user_meta_data ->> 'full_name', ''))
+    on conflict (user_id) do nothing;
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_new_customer_profile on auth.users;
+create trigger trg_new_customer_profile
+    after insert on auth.users
+    for each row execute function public.handle_new_customer();
+
+insert into public.profiles (user_id, email, full_name)
+select u.id, coalesce(u.email, ''), coalesce(u.raw_user_meta_data ->> 'full_name', '')
+  from auth.users u
+on conflict (user_id) do nothing;
+
+revoke all on function public.restore_order_stock(text) from public, anon, authenticated;
+revoke all on function public.cancel_marketplace_order(text) from public;
+revoke all on function public.expire_unpaid_orders(integer) from public;
+revoke all on function public.handle_new_customer() from public, anon, authenticated;
+
+grant execute on function public.cancel_marketplace_order(text) to authenticated;
+grant execute on function public.expire_unpaid_orders(integer) to authenticated;   -- dibatasi is_admin di dalam fungsi
 
 -- 4i-2. Cek voucher tanpa memakainya (untuk pratinjau potongan di halaman checkout).
 --       Angka total dari browser hanya untuk tampilan; server menghitung ulang saat pesanan dibuat.
@@ -1168,6 +1407,7 @@ returns table (
     proof_url        text,
     proof_path       text,
     proof_note       text,
+    tracking_number  text,
     paid_at          timestamptz
 )
 language plpgsql
@@ -1189,7 +1429,7 @@ begin
                case when i.status in ('Menunggu Verifikasi', 'Lunas')
                      and i.delivery_option is distinct from 'ditimbun'
                     then i.shopee_link else '' end,
-               i.proof_url, i.proof_path, i.proof_note, i.paid_at_server
+               i.proof_url, i.proof_path, i.proof_note, i.tracking_number, i.paid_at_server
           from public.invoices i
          where upper(btrim(i.invoice_code)) = v_code
          limit 1;
@@ -1470,6 +1710,18 @@ begin
         execute format('create trigger trg_audit after insert or update or delete on public.%I
                         for each row execute function public.log_audit_change()', t);
     end loop;
+end;
+$$;
+
+-- Jadwalkan pembatalan otomatis pesanan yang tidak dibayar (kalau pg_cron aktif).
+do $$
+begin
+    if exists (select 1 from pg_extension where extname = 'pg_cron') then
+        if exists (select 1 from cron.job where jobname = 'piciquw-expire-orders') then
+            perform cron.unschedule('piciquw-expire-orders');
+        end if;
+        perform cron.schedule('piciquw-expire-orders', '17 * * * *', 'select public.expire_unpaid_orders();');
+    end if;
 end;
 $$;
 

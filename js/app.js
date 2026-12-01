@@ -16,6 +16,9 @@ let state = {
     products: [],
     productVariants: [],
     auditLog: [],
+    profiles: [],              // daftar akun customer (khusus admin)
+    profile: null,             // profil customer yang sedang login
+    orderFilter: 'ALL',
     proofSigned: {},           // cache signed URL bukti bayar (bucket privat)
     detailVariantId: null,
     checkoutVariantId: null,
@@ -256,11 +259,12 @@ function showDataError(message) {
 async function fetchAdminExtras() {
     if (!sb || !state.user) return;
 
-    const [vouchersRes, restockRes, adminsRes, auditRes] = await Promise.all([
+    const [vouchersRes, restockRes, adminsRes, auditRes, profilesRes] = await Promise.all([
         sb.from('vouchers').select('*').order('created_at', { ascending: false }),
         sb.from('restock_requests').select('*, products(name)').order('created_at', { ascending: false }).limit(50),
         sb.from('admins').select('email'),
-        sb.from('audit_log').select('*').order('created_at', { ascending: false }).limit(100)
+        sb.from('audit_log').select('*').order('created_at', { ascending: false }).limit(100),
+        sb.from('profiles').select('*').order('created_at', { ascending: false }).limit(200)
     ]);
 
     if (vouchersRes.error) console.warn('Gagal memuat voucher:', vouchersRes.error.message);
@@ -269,6 +273,8 @@ async function fetchAdminExtras() {
     if (auditRes.error) console.warn('Gagal memuat log aktivitas:', auditRes.error.message);
 
     if (auditRes.data) state.auditLog = auditRes.data;
+    if (profilesRes.error) console.warn('Gagal memuat daftar pelanggan:', profilesRes.error.message);
+    if (profilesRes.data) state.profiles = profilesRes.data;
 
     if (vouchersRes.data) state.vouchers = vouchersRes.data;
     if (restockRes.data) state.restockRequests = restockRes.data;
@@ -334,7 +340,11 @@ async function fetchAllData() {
         }
 
         if (state.customer) {
+            state.profile = await fetchMyProfile();
+            if (state.profile?.full_name) state.customer.name = state.profile.full_name;
             state.myInvoices = await fetchMyInvoices();
+        } else {
+            state.profile = null;
         }
 
         if (state.activeCustomerInvoice) {
@@ -1136,7 +1146,10 @@ function renderDashboard() {
                             <p class="text-xs font-bold text-slate-700 truncate">${escapeHtml(productName)}</p>
                             <p class="text-[10px] text-slate-400">${escapeHtml(formatTimestampOrRaw(row.created_at))}</p>
                         </div>
-                        <button type="button" data-copy="${escapeHtml(row.contact)}" data-copy-msg="Kontak disalin!" class="text-[11px] font-extrabold text-orange-600 shrink-0 truncate max-w-[45%]">${escapeHtml(row.contact)}</button>
+                        <div class="flex items-center gap-1.5 shrink-0 max-w-[50%]">
+                            <button type="button" data-copy="${escapeHtml(row.contact)}" data-copy-msg="Kontak disalin!" class="text-[11px] font-extrabold text-orange-600 truncate">${escapeHtml(row.contact)}</button>
+                            ${guessChatUrl(row.contact) ? `<a href="${escapeHtml(guessChatUrl(row.contact))}" target="_blank" rel="noopener" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600">Chat</a>` : ''}
+                        </div>
                     </div>`;
             }).join('');
     }
@@ -1179,6 +1192,8 @@ function renderDashboard() {
                     : `<button type="button" onclick="removeAdminEmail('${escapeHtml(email)}')" class="px-2 py-1 rounded-lg bg-rose-50 text-[10px] font-extrabold text-rose-600 shrink-0">Hapus</button>`}
             </div>`).join('');
     }
+
+    renderCustomerList();
 
     lucide.createIcons();
 }
@@ -2045,6 +2060,9 @@ function renderAdminInvoices() {
                                 ✅ Set Lunas
                             </button>
                         ` : ''}
+                        <button onclick="openNotifyModal('${escapeHtml(inv.invoice_code)}')" class="px-3 py-1.5 rounded-xl bg-white border border-orange-200 hover:bg-orange-50 text-orange-700 text-xs font-extrabold transition">
+                            Kabari
+                        </button>
                         ${inv.status === 'Menunggu Verifikasi' ? `
                             <button onclick="quickUpdateInvoiceStatus('${inv.id}', 'Bukti Ditolak')" class="px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold transition">
                                 Tolak
@@ -2492,6 +2510,7 @@ function openInvoiceModal() {
     document.getElementById('inv-items-input').value = '';
     document.getElementById('inv-shopee-link-input').value = '';
     document.getElementById('inv-note-input').value = '';
+    document.getElementById('inv-tracking-input').value = '';
     document.getElementById('inv-delivery-option-input').value = '';
     toggleInvoiceShopeeLinkVisibility();
     openModal('invoice-modal');
@@ -2511,6 +2530,7 @@ function openEditInvoiceModal(id) {
     document.getElementById('inv-items-input').value = inv.items_desc || '';
     document.getElementById('inv-shopee-link-input').value = inv.shopee_link || '';
     document.getElementById('inv-note-input').value = inv.admin_note || '';
+    document.getElementById('inv-tracking-input').value = inv.tracking_number || '';
     document.getElementById('inv-delivery-option-input').value = inv.delivery_option || '';
     toggleInvoiceShopeeLinkVisibility();
     openModal('invoice-modal');
@@ -2538,6 +2558,7 @@ async function handleSaveInvoice(e) {
         items_desc: document.getElementById('inv-items-input').value.trim(),
         shopee_link: rawShopee ? normalizeUrl(rawShopee) : '',
         admin_note: document.getElementById('inv-note-input').value.trim(),
+        tracking_number: document.getElementById('inv-tracking-input').value.trim(),
         delivery_option: deliveryOption
     };
 
@@ -2974,6 +2995,8 @@ function renderOrdersPage() {
     const loggedIn = Boolean(state.customer);
     guestEl.classList.toggle('hidden', loggedIn);
     accountEl.classList.toggle('hidden', !loggedIn);
+    document.getElementById('orders-profile')?.classList.toggle('hidden', !loggedIn);
+    document.getElementById('orders-tools')?.classList.toggle('hidden', !loggedIn);
 
     if (!loggedIn) {
         listEl.innerHTML = '';
@@ -2985,13 +3008,33 @@ function renderOrdersPage() {
     document.getElementById('orders-name').textContent = state.customer.name || 'Kak';
     document.getElementById('orders-email').textContent = state.customer.email || '';
 
-    const rows = state.myInvoices || [];
+    fillProfileForm();
+
+    const query = (document.getElementById('orders-search')?.value || '').toLowerCase().trim();
+    const rows = (state.myInvoices || []).filter(inv => {
+        const matchStatus = state.orderFilter === 'ALL' || inv.status === state.orderFilter;
+        const matchSearch = !query
+            || (inv.invoice_code || '').toLowerCase().includes(query)
+            || (inv.items_desc || '').toLowerCase().includes(query);
+        return matchStatus && matchSearch;
+    });
+
+    const emptyTitle = emptyEl.querySelector('h3');
+    if (emptyTitle) {
+        emptyTitle.textContent = (state.orderFilter === 'ALL' && !query)
+            ? 'Belum ada pesanan'
+            : 'Tidak ada pesanan yang cocok';
+    }
+
     listEl.classList.toggle('hidden', rows.length === 0);
     emptyEl.classList.toggle('hidden', rows.length > 0);
 
     listEl.innerHTML = rows.map(inv => {
         const calc = calculateInvoicePenalty(inv);
         const created = inv.created_at ? new Date(inv.created_at) : null;
+        const canCancel = inv.status === 'Belum Bayar' || inv.status === 'Bukti Ditolak';
+        const tracking = (inv.tracking_number || '').trim();
+        const isOpen = inv.status === 'Belum Bayar' || inv.status === 'Menunggu Verifikasi' || inv.status === 'Bukti Ditolak';
 
         return `
             <article class="clean-card rounded-3xl p-4 sm:p-5 space-y-3">
@@ -3003,13 +3046,205 @@ function renderOrdersPage() {
                     <span class="shrink-0">${getInvoiceStatusBadgeHtml(inv.status)}</span>
                 </div>
                 <p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">${escapeHtml(inv.items_desc || '-')}</p>
+                ${tracking ? `<div class="flex items-center gap-1.5 text-[11px] text-slate-500"><i data-lucide="truck" class="w-3.5 h-3.5"></i> Resi: <span class="font-extrabold text-slate-700">${escapeHtml(tracking)}</span></div>` : ''}
                 <div class="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
                     <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total</span>
                     <span class="font-display font-black text-base text-slate-800">${formatRupiah(calc.totalAmount)}</span>
                 </div>
-                <button type="button" data-open-invoice="${escapeHtml(inv.invoice_code)}" class="w-full py-2.5 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white text-xs font-extrabold transition">Lihat &amp; Bayar</button>
+                <div class="flex items-center gap-2">
+                    <button type="button" data-open-invoice="${escapeHtml(inv.invoice_code)}" class="flex-1 py-2.5 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white text-xs font-extrabold transition">${isOpen ? 'Lihat &amp; Bayar' : 'Lihat Detail'}</button>
+                    ${canCancel ? `<button type="button" data-cancel-invoice="${escapeHtml(inv.invoice_code)}" class="px-3.5 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-600 text-xs font-extrabold shrink-0 transition">Batalkan</button>` : ''}
+                </div>
             </article>`;
     }).join('');
+}
+
+function fillProfileForm() {
+    const profile = state.profile || {};
+    const setValue = (id, value) => {
+        const el = document.getElementById(id);
+        if (!el || document.activeElement === el) return;
+        el.value = value || '';
+    };
+
+    setValue('profile-name-input', profile.full_name || state.customer?.name || '');
+    setValue('profile-contact-input', profile.contact || '');
+    setValue('profile-address-input', profile.address || '');
+
+    const channel = document.getElementById('profile-channel-input');
+    if (channel && document.activeElement !== channel) channel.value = profile.contact_channel || 'line';
+}
+
+async function handleSaveProfile(e) {
+    e.preventDefault();
+    if (!sb || !state.customer) return;
+
+    const btn = document.getElementById('profile-save-btn');
+    const payload = {
+        user_id: state.customer.id,
+        email: state.customer.email || '',
+        full_name: document.getElementById('profile-name-input').value.trim(),
+        contact: document.getElementById('profile-contact-input').value.trim(),
+        contact_channel: document.getElementById('profile-channel-input').value,
+        address: document.getElementById('profile-address-input').value.trim(),
+        updated_at: new Date().toISOString()
+    };
+
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan...';
+
+    try {
+        const { error } = await sb.from('profiles').upsert(payload, { onConflict: 'user_id' });
+        if (error) throw error;
+
+        state.profile = payload;
+        if (payload.full_name) state.customer.name = payload.full_name;
+
+        const note = document.getElementById('profile-save-note');
+        if (note) {
+            note.classList.remove('hidden');
+            setTimeout(() => note.classList.add('hidden'), 2500);
+        }
+
+        renderOrdersPage();
+        showToast('Profil tersimpan.');
+    } catch (err) {
+        console.error('Simpan profil error:', err);
+        showToast(err?.message || 'Gagal menyimpan profil.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Simpan Profil';
+    }
+}
+
+function setOrderFilter(filter) {
+    state.orderFilter = filter;
+    document.querySelectorAll('.order-filter-pill').forEach(btn => {
+        btn.className = btn.dataset.orderFilter === filter
+            ? 'order-filter-pill px-3 py-1.5 rounded-xl text-[11px] font-extrabold bg-orange-500 text-white'
+            : 'order-filter-pill px-3 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600';
+    });
+    renderOrdersPage();
+}
+
+async function handleCancelOrder(code) {
+    if (!sb || !state.customer) return;
+    if (!window.confirm(`Batalkan pesanan ${code}? Stok akan dikembalikan ke marketplace.`)) return;
+
+    try {
+        const { error } = await sb.rpc('cancel_marketplace_order', { p_code: code });
+        if (error) throw error;
+
+        showToast('Pesanan dibatalkan dan stok sudah dikembalikan.');
+        await fetchAllData();
+        renderOrdersPage();
+    } catch (err) {
+        console.error('Batal pesanan error:', err);
+        showToast(err?.message || 'Gagal membatalkan pesanan.', 'error');
+    }
+}
+
+// Perkiraan link chat dari teks kontak bebas (dipakai tombol "Chat" admin).
+function guessChatUrl(contact) {
+    const raw = String(contact || '').trim();
+    if (!raw) return '';
+    if (raw.startsWith('@')) return `https://t.me/${raw.slice(1)}`;
+    if (/^[+0-9][0-9\s-]{6,}$/.test(raw)) return `https://wa.me/${raw.replace(/[^0-9]/g, '')}`;
+    return `https://line.me/ti/p/~${raw.replace(/^~/, '')}`;
+}
+
+// ==================== DAFTAR PELANGGAN (ADMIN) ====================
+function renderCustomerList() {
+    const list = document.getElementById('dash-customer-list');
+    if (!list) return;
+
+    const query = (document.getElementById('dash-customer-search')?.value || '').toLowerCase().trim();
+    const profiles = (state.profiles || []).filter(p => !query
+        || (p.full_name || '').toLowerCase().includes(query)
+        || (p.email || '').toLowerCase().includes(query)
+        || (p.contact || '').toLowerCase().includes(query));
+
+    if (profiles.length === 0) {
+        list.innerHTML = '<p class="text-xs text-slate-400 font-medium">Belum ada akun customer.</p>';
+        return;
+    }
+
+    list.innerHTML = profiles.slice(0, 40).map(p => {
+        const orders = state.invoices.filter(inv => inv.user_id === p.user_id);
+        const paid = orders.filter(inv => inv.status === 'Lunas');
+        const total = paid.reduce((sum, inv) => sum + calculateInvoicePenalty(inv).totalAmount, 0);
+        const chatUrl = guessChatUrl(p.contact);
+
+        return `
+            <div class="flex items-center gap-2 p-2 rounded-xl bg-slate-50">
+                <div class="min-w-0 flex-1">
+                    <p class="text-xs font-extrabold text-slate-800 truncate">${escapeHtml(p.full_name || 'Tanpa nama')}</p>
+                    <p class="text-[10px] text-slate-400 truncate">${escapeHtml(p.email || '-')}${p.contact ? ` • ${escapeHtml(p.contact)}` : ''}</p>
+                    <p class="text-[10px] font-bold text-slate-500">${orders.length} pesanan • ${formatRupiah(total)} lunas</p>
+                </div>
+                ${chatUrl ? `<a href="${escapeHtml(chatUrl)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600 shrink-0">Chat</a>` : ''}
+            </div>`;
+    }).join('');
+}
+
+// ==================== NOTIFIKASI LINE / TELEGRAM (ADMIN) ====================
+function openNotifyModal(code) {
+    if (!state.user) return;
+    const inv = state.invoices.find(i => i.invoice_code === code);
+    if (!inv) return;
+
+    const link = `${getSiteBase()}/?kode=${encodeURIComponent(inv.invoice_code)}`;
+    let body = '';
+
+    if (inv.status === 'Lunas') {
+        body = inv.delivery_option === 'ditimbun'
+            ? 'Pembayaranmu sudah LUNAS dan barang akan ditimbun dulu sesuai pilihanmu. Terima kasih! ✨'
+            : 'Pembayaranmu sudah LUNAS. Jangan lupa lanjutkan checkout packing Shopee lewat link tagihan di bawah ya 🛍️';
+    } else if (inv.status === 'Menunggu Verifikasi') {
+        body = 'Bukti pembayaranmu sudah kami terima dan sedang diverifikasi admin. Mohon tunggu sebentar ya 🙏';
+    } else if (inv.status === 'Bukti Ditolak') {
+        body = 'Bukti pembayaranmu belum bisa kami terima (buram / nominal tidak sesuai). Mohon unggah ulang bukti bayar lewat link tagihan di bawah ya.';
+    } else if (inv.status === 'Dibatalkan') {
+        body = 'Pesanan ini sudah dibatalkan dan stok sudah dikembalikan. Kalau ini bukan kamu, balas pesan ini ya.';
+    } else {
+        body = `Tagihanmu sebesar ${formatRupiah(calculateInvoicePenalty(inv).totalAmount)} masih menunggu pembayaran. Bebas denda 3 hari sejak tagihan dibuat.`;
+    }
+
+    document.getElementById('notify-subtitle').textContent = `${inv.invoice_code} • ${inv.customer_name || 'customer'}`;
+    document.getElementById('notify-text').value =
+        `Halo ${inv.customer_name || 'Kak'}! Ini update pesanan PICIQUW kamu.\n\nKode tagihan: ${inv.invoice_code}\n\n${body}\n\nCek tagihan: ${link}`;
+    openModal('notify-modal');
+}
+
+function shareNotifyTo(channel) {
+    const text = (document.getElementById('notify-text')?.value || '').trim();
+    if (!text) {
+        showToast('Pesan masih kosong.', 'error');
+        return;
+    }
+
+    const url = channel === 'telegram'
+        ? `https://t.me/share/url?url=${encodeURIComponent(getSiteBase())}&text=${encodeURIComponent(text)}`
+        : `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
+
+    window.open(url, '_blank', 'noopener');
+}
+
+function fetchMyProfile() {
+    if (!sb || !state.customer) return Promise.resolve(null);
+
+    return sb.from('profiles').select('*').eq('user_id', state.customer.id).maybeSingle()
+        .then(({ data, error }) => {
+            if (error) {
+                console.warn('Gagal memuat profil:', error.message);
+                return null;
+            }
+            return data || null;
+        })
+        .catch(err => {
+            console.warn('Gagal memuat profil:', err?.message || err);
+            return null;
+        });
 }
 
 function openMyInvoice(code) {
@@ -4575,6 +4810,12 @@ function prepareCheckoutModal() {
         nameInput.value = state.customer.name || '';
     }
 
+    // Kontak dari profil dipakai lagi supaya customer tidak mengetik ulang.
+    const contactInput = document.getElementById('checkout-contact-input');
+    if (contactInput && !contactInput.value.trim() && state.profile?.contact) {
+        contactInput.value = state.profile.contact;
+    }
+
     const singleEl = document.getElementById('checkout-single');
     const qtyWrapEl = document.getElementById('checkout-qty-wrap');
     const itemsEl = document.getElementById('checkout-items');
@@ -4869,6 +5110,12 @@ document.addEventListener('click', (e) => {
     const myInvoiceBtn = e.target.closest('[data-open-invoice]');
     if (myInvoiceBtn) {
         openMyInvoice(myInvoiceBtn.dataset.openInvoice);
+        return;
+    }
+
+    const cancelOrderBtn = e.target.closest('[data-cancel-invoice]');
+    if (cancelOrderBtn) {
+        handleCancelOrder(cancelOrderBtn.dataset.cancelInvoice);
         return;
     }
 

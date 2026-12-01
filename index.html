@@ -1116,6 +1116,20 @@
                 <div id="dash-voucher-list" class="space-y-2 mt-3"></div>
             </div>
 
+            <div class="clean-card rounded-3xl p-4 sm:p-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <h2 class="font-display font-black text-base text-slate-800">Pelanggan</h2>
+                        <p class="text-[11px] text-slate-400 font-medium mt-0.5">Akun customer yang pernah daftar beserta total belanja yang sudah lunas.</p>
+                    </div>
+                    <div class="relative sm:w-64">
+                        <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="dash-customer-search" oninput="renderCustomerList()" placeholder="Cari nama / email / kontak" class="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-xs font-medium">
+                    </div>
+                </div>
+                <div id="dash-customer-list" class="space-y-2 mt-3"></div>
+            </div>
+
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
                 <div class="clean-card rounded-3xl p-4 sm:p-5">
                     <h2 class="font-display font-black text-base text-slate-800">Admin</h2>
@@ -1175,6 +1189,54 @@
                     </div>
                 </div>
                 <button type="button" onclick="logoutCustomer()" class="px-4 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-extrabold shrink-0 transition">Keluar Akun</button>
+            </div>
+
+            <div id="orders-profile" class="hidden clean-card rounded-3xl p-5 sm:p-6 space-y-3">
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <h2 class="font-display font-black text-base text-slate-800">Profil Saya</h2>
+                        <p class="text-[11px] text-slate-400 font-medium">Dipakai untuk mengisi checkout dan supaya admin mudah menghubungimu.</p>
+                    </div>
+                    <span id="profile-save-note" class="hidden text-[11px] font-extrabold text-tosca-600 shrink-0">Tersimpan ✓</span>
+                </div>
+                <form onsubmit="handleSaveProfile(event)" class="space-y-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="profile-name-input" class="block text-xs font-bold text-slate-600 mb-1.5">Nama Panggilan</label>
+                            <input type="text" id="profile-name-input" maxlength="60" placeholder="Contoh: Nisa" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-bold text-slate-800">
+                        </div>
+                        <div>
+                            <label for="profile-contact-input" class="block text-xs font-bold text-slate-600 mb-1.5">Kontak</label>
+                            <div class="flex gap-2">
+                                <select id="profile-channel-input" class="w-28 shrink-0 px-2.5 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-xs font-extrabold text-slate-700">
+                                    <option value="line">LINE</option>
+                                    <option value="telegram">Telegram</option>
+                                    <option value="wa">WhatsApp</option>
+                                </select>
+                                <input type="text" id="profile-contact-input" maxlength="80" placeholder="ID / username / nomor" class="flex-1 min-w-0 px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-bold text-slate-800">
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <label for="profile-address-input" class="block text-xs font-bold text-slate-600 mb-1.5">Alamat Pengiriman (opsional)</label>
+                        <textarea id="profile-address-input" rows="2" maxlength="300" placeholder="Nama penerima, alamat lengkap, kode pos" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-medium text-slate-700 resize-none"></textarea>
+                    </div>
+                    <button type="submit" id="profile-save-btn" class="px-5 py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold transition">Simpan Profil</button>
+                </form>
+            </div>
+
+            <div id="orders-tools" class="hidden space-y-2.5">
+                <div class="relative">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2"></i>
+                    <input type="text" id="orders-search" oninput="renderOrdersPage()" placeholder="Cari kode pesanan atau nama produk..." class="w-full pl-11 pr-4 py-2.5 rounded-2xl bg-white border-2 border-slate-200 focus:border-orange-400 outline-none text-xs sm:text-sm font-medium">
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                    <button type="button" data-order-filter="ALL" onclick="setOrderFilter('ALL')" class="order-filter-pill px-3 py-1.5 rounded-xl text-[11px] font-extrabold bg-orange-500 text-white">Semua</button>
+                    <button type="button" data-order-filter="Belum Bayar" onclick="setOrderFilter('Belum Bayar')" class="order-filter-pill px-3 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600">💳 Belum Bayar</button>
+                    <button type="button" data-order-filter="Menunggu Verifikasi" onclick="setOrderFilter('Menunggu Verifikasi')" class="order-filter-pill px-3 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600">⏳ Menunggu Verifikasi</button>
+                    <button type="button" data-order-filter="Lunas" onclick="setOrderFilter('Lunas')" class="order-filter-pill px-3 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600">✅ Lunas</button>
+                    <button type="button" data-order-filter="Dibatalkan" onclick="setOrderFilter('Dibatalkan')" class="order-filter-pill px-3 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600">✕ Dibatalkan</button>
+                </div>
             </div>
 
             <div id="orders-empty" class="hidden clean-card rounded-3xl p-6 sm:p-8 text-center space-y-3">
@@ -1361,6 +1423,33 @@
                 <div id="reset-password-error" class="hidden text-xs text-rose-600 font-bold text-center bg-rose-50 py-2.5 px-3 rounded-xl border border-rose-200"></div>
                 <button type="submit" id="reset-password-submit" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white font-extrabold text-sm shadow-lg shadow-orange-200 transition">Simpan Password Baru</button>
             </form>
+        </div>
+    </div>
+
+    <!-- Kabari Customer via LINE / Telegram -->
+    <div id="notify-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border-2 border-orange-200 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-100 to-amber-100 flex items-center justify-center text-orange-600">
+                        <i data-lucide="send" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-display font-extrabold text-lg text-slate-800">Kabari Customer</h3>
+                        <p id="notify-subtitle" class="text-xs text-slate-400 font-medium">Pilih aplikasi, pesannya sudah terisi otomatis</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeModal('notify-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <textarea id="notify-text" rows="9" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-xs sm:text-sm text-slate-700 leading-relaxed resize-none"></textarea>
+            <div class="grid grid-cols-2 gap-2.5 pt-3">
+                <button type="button" onclick="shareNotifyTo('line')" class="py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition">LINE</button>
+                <button type="button" onclick="shareNotifyTo('telegram')" class="py-3 rounded-2xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition">Telegram</button>
+            </div>
+            <p class="text-[11px] text-slate-400 text-center mt-2">Pesan dibuka di aplikasi LINE/Telegram yang terpasang. Kamu bisa edit dulu sebelum kirim.</p>
         </div>
     </div>
 
@@ -2119,6 +2208,7 @@
                             <option value="Menunggu Verifikasi">⏳ Menunggu Verifikasi</option>
                             <option value="Lunas">✅ Lunas</option>
                             <option value="Bukti Ditolak">⚠️ Bukti Ditolak</option>
+                            <option value="Dibatalkan">✕ Dibatalkan</option>
                         </select>
                     </div>
                 </div>
@@ -2153,6 +2243,12 @@
                     </label>
                     <input type="text" id="inv-shopee-link-input" placeholder="https://shopee.co.id/..." class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-orange-200 focus:border-orange-500 outline-none text-xs sm:text-sm font-medium text-slate-700">
                     <p class="text-[11px] text-orange-700">Link ini otomatis tampil di halaman customer begitu customer mengirim bukti pembayaran (status <strong>Menunggu Verifikasi</strong> atau <strong>Lunas</strong>) dan memilih <strong>CO Shopee</strong>.</p>
+                </div>
+
+                <div>
+                    <label for="inv-tracking-input" class="block text-xs font-bold text-slate-600 mb-1.5">No. Resi / Info Pengiriman (Opsional)</label>
+                    <input type="text" id="inv-tracking-input" maxlength="120" placeholder="Contoh: JNE 1234567890" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-bold text-slate-800">
+                    <p class="text-[11px] text-slate-400 mt-1">Tampil di halaman Pesanan Saya customer.</p>
                 </div>
 
                 <div>
@@ -2429,6 +2525,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=23" defer></script>
+    <script src="js/app.js?v=24" defer></script>
 </body>
 </html>
