@@ -53,6 +53,9 @@ let state = {
 let sb = null;
 let countdownInterval = null;
 
+// Batas waktu pembayaran pesanan marketplace: harus sama dengan expire_unpaid_orders() di Supabase.
+const ORDER_EXPIRY_MS = 24 * 60 * 60 * 1000;   // 1x24 jam
+
 // Kalau yang ditempel di config.js adalah alamat REST ("https://xxxx.supabase.co/rest/v1/"),
 // ambil bagian utamanya saja ("https://xxxx.supabase.co") supaya login, storage, dan realtime tidak 404.
 function normalizeSupabaseUrl(raw) {
@@ -709,6 +712,15 @@ function startCountdownTicker() {
             }
         }
 
+        // Hitung mundur batas bayar tiap pesanan marketplace di halaman Pesanan Saya.
+        document.querySelectorAll('[data-order-expiry]').forEach(el => {
+            const deadlineMs = Number(el.dataset.orderExpiry);
+            if (!deadlineMs) return;
+
+            el.textContent = formatOrderExpiryText(deadlineMs, nowMs);
+            el.className = nowMs >= deadlineMs ? 'text-rose-600' : 'text-amber-600';
+        });
+
         if (state.user) {
             document.querySelectorAll('[data-admin-cd-deadline]').forEach(el => {
                 const dl = Number(el.dataset.adminCdDeadline);
@@ -742,6 +754,25 @@ function updateCustomerCountdownDOM(deadlineMs, nowMs = serverNow()) {
         badge.className = 'px-2.5 sm:px-3 py-1 rounded-full bg-tosca-100 text-tosca-800 text-[11px] font-extrabold';
         box.className = 'p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-tosca-50 via-emerald-50/70 to-lilac-50/70 border-2 border-tosca-200 space-y-3.5 sm:space-y-4';
     }
+}
+
+function getOrderExpiryMs(inv) {
+    const createdMs = inv?.created_at ? new Date(inv.created_at).getTime() : NaN;
+    return Number.isFinite(createdMs) ? createdMs + ORDER_EXPIRY_MS : NaN;
+}
+
+function formatOrderExpiryText(deadlineMs, nowMs = serverNow()) {
+    if (!Number.isFinite(deadlineMs)) return 'Bayar dalam 1x24 jam sejak pesanan dibuat.';
+
+    const diff = deadlineMs - nowMs;
+    if (diff <= 0) return 'Waktu pembayaran habis — pesanan akan dibatalkan otomatis.';
+
+    const totalSeconds = Math.floor(diff / 1000);
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    return `Sisa ${String(hours).padStart(2, '0')}j ${String(minutes).padStart(2, '0')}m ${String(seconds).padStart(2, '0')}d`;
 }
 
 function calculateInvoicePenalty(inv) {
@@ -3047,7 +3078,7 @@ function renderOrdersPage() {
                 </div>
                 <p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">${escapeHtml(inv.items_desc || '-')}</p>
                 ${tracking ? `<div class="flex items-center gap-1.5 text-[11px] text-slate-500"><i data-lucide="truck" class="w-3.5 h-3.5"></i> Resi: <span class="font-extrabold text-slate-700">${escapeHtml(tracking)}</span></div>` : ''}
-                ${inv.status === 'Belum Bayar' ? '<p class="text-[11px] font-bold text-amber-600 leading-relaxed">Bayar dalam 1x24 jam sejak pesanan dibuat — kalau lewat, pesanan otomatis dibatalkan.</p>' : ''}
+                ${inv.status === 'Belum Bayar' ? `<p class="text-[11px] font-bold text-amber-600 leading-relaxed flex items-center gap-1.5"><i data-lucide="timer" class="w-3.5 h-3.5 shrink-0"></i><span data-order-expiry="${Number.isFinite(getOrderExpiryMs(inv)) ? getOrderExpiryMs(inv) : ''}">${escapeHtml(formatOrderExpiryText(getOrderExpiryMs(inv)))}</span></p>` : ''}
                 <div class="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
                     <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total</span>
                     <span class="font-display font-black text-base text-slate-800">${formatRupiah(calc.totalAmount)}</span>
