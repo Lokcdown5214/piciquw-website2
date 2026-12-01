@@ -821,12 +821,15 @@
                             <i data-lucide="wallet" class="w-5 h-5 text-tosca-500 shrink-0"></i>
                             <span>Pilih Metode Pembayaran</span>
                         </h3>
-                        <p class="text-xs sm:text-sm text-slate-500 mt-1">Silakan lakukan pembayaran sesuai nominal total tagihan (termasuk denda jika melewati 3 hari) melalui QRIS atau rekening di bawah ini.</p>
+                        <p id="payment-methods-desc" class="text-xs sm:text-sm text-slate-500 mt-1">Silakan lakukan pembayaran sesuai nominal total tagihan (termasuk denda jika melewati 3 hari) melalui QRIS atau rekening di bawah ini.</p>
+                        <p id="qris-limit-note" class="hidden mt-3 p-3.5 rounded-2xl bg-lilac-50 border-2 border-lilac-200 text-xs sm:text-sm font-bold text-lilac-800 leading-relaxed">
+                            💳 Untuk tagihan <strong>di atas Rp 200.000</strong>, pembayaran hanya bisa lewat <strong>transfer bank / e-wallet</strong>. QRIS tidak tersedia untuk nominal ini.
+                        </p>
                     </div>
 
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 items-stretch">
+                    <div id="payment-methods-grid" class="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 items-stretch">
                         <!-- QRIS Display -->
-                        <div class="p-4 sm:p-5 rounded-3xl bg-gradient-to-b from-lilac-50/80 to-white border-2 border-lilac-200 text-center flex flex-col justify-between gap-4 h-full">
+                        <div id="qris-method-card" class="p-4 sm:p-5 rounded-3xl bg-gradient-to-b from-lilac-50/80 to-white border-2 border-lilac-200 text-center flex flex-col justify-between gap-4 h-full">
                             <div>
                                 <div class="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full bg-lilac-100 text-lilac-700 text-[11px] sm:text-xs font-extrabold">
                                     <i data-lucide="qr-code" class="w-3.5 h-3.5 shrink-0"></i>
@@ -2525,6 +2528,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=26" defer></script>
+    <script src="js/app.js?v=27" defer></script>
 </body>
 </html>

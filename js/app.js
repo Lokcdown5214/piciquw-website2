@@ -56,6 +56,9 @@ let countdownInterval = null;
 // Batas waktu pembayaran pesanan marketplace: harus sama dengan expire_unpaid_orders() di Supabase.
 const ORDER_EXPIRY_MS = 24 * 60 * 60 * 1000;   // 1x24 jam
 
+// QRIS hanya ditampilkan untuk tagihan sampai nominal ini. Di atasnya customer wajib transfer bank.
+const QRIS_MAX_AMOUNT = 200000;
+
 // Kalau yang ditempel di config.js adalah alamat REST ("https://xxxx.supabase.co/rest/v1/"),
 // ambil bagian utamanya saja ("https://xxxx.supabase.co") supaya login, storage, dan realtime tidak 404.
 function normalizeSupabaseUrl(raw) {
@@ -1667,7 +1670,18 @@ async function renderCustomerInvoiceResult() {
     const qrisPlaceholder = document.getElementById('qris-placeholder');
     const qrisActions = document.getElementById('qris-actions');
 
-    if (state.paymentSettings.qris_url) {
+    // QRIS hanya untuk tagihan <= Rp 200.000; di atas itu cuma transfer bank yang muncul.
+    const qrisAllowed = Number(calc.totalAmount || 0) <= QRIS_MAX_AMOUNT;
+    document.getElementById('qris-method-card').classList.toggle('hidden', !qrisAllowed);
+    document.getElementById('qris-limit-note').classList.toggle('hidden', qrisAllowed);
+    document.getElementById('payment-methods-grid').className = qrisAllowed
+        ? 'grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 items-stretch'
+        : 'grid grid-cols-1 gap-5 sm:gap-6 items-stretch';
+    document.getElementById('payment-methods-desc').textContent = qrisAllowed
+        ? 'Silakan lakukan pembayaran sesuai nominal total tagihan (termasuk denda jika melewati 3 hari) melalui QRIS atau rekening di bawah ini.'
+        : 'Silakan lakukan pembayaran sesuai nominal total tagihan (termasuk denda jika melewati 3 hari) melalui transfer bank / e-wallet di bawah ini.';
+
+    if (state.paymentSettings.qris_url && qrisAllowed) {
         qrisImg.src = safeHttpUrl(state.paymentSettings.qris_url);
         qrisImg.classList.remove('hidden');
         qrisPlaceholder.classList.add('hidden');
@@ -1682,7 +1696,7 @@ async function renderCustomerInvoiceResult() {
     const methodsList = document.getElementById('other-payments-list');
     const methods = state.paymentSettings.payment_methods || [];
     if (methods.length === 0) {
-        const hasQris = Boolean(state.paymentSettings.qris_url);
+        const hasQris = Boolean(state.paymentSettings.qris_url) && qrisAllowed;
         methodsList.innerHTML = hasQris
             ? '<div class="flex-1 flex items-center justify-center text-xs text-slate-400 italic text-center p-4">Gunakan pembayaran QRIS di samping.</div>'
             : '<div class="flex-1 flex items-center justify-center text-xs text-rose-500 font-bold text-center p-4">Info rekening/QRIS belum tersedia. Jangan transfer dulu — hubungi admin PICIQUW lewat LINE untuk memastikan nomor tujuan.</div>';
