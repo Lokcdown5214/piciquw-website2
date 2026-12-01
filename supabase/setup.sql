@@ -134,6 +134,7 @@ create table if not exists public.invoices (
     paid_at          text,                                  -- teks, mis. "29 Nov 2026, 14:35"
     discount_amount  numeric not null default 0,            -- potongan voucher
     voucher_code     text not null default '',
+    unique_code      integer not null default 0,            -- kode unik 1-99 rupiah untuk pencocokan mutasi bank
     user_id          uuid references auth.users (id) on delete set null   -- akun customer pemilik pesanan
 );
 
@@ -152,7 +153,13 @@ alter table public.invoices add column if not exists proof_note       text;
 alter table public.invoices add column if not exists paid_at          text;
 alter table public.invoices add column if not exists discount_amount  numeric not null default 0;
 alter table public.invoices add column if not exists voucher_code     text not null default '';
+alter table public.invoices add column if not exists unique_code      integer not null default 0;
 alter table public.invoices add column if not exists user_id          uuid references auth.users (id) on delete set null;
+
+-- Kode unik hanya puluhan rupiah (0 = belum/tidak dipakai), supaya tidak memberatkan customer.
+alter table public.invoices drop constraint if exists invoices_unique_code_check;
+alter table public.invoices add constraint invoices_unique_code_check
+    check (unique_code >= 0 and unique_code <= 99);
 create index if not exists invoices_user_idx on public.invoices (user_id, created_at desc);
 alter table public.invoices add column if not exists cancelled_at     timestamptz;
 alter table public.invoices add column if not exists tracking_number  text not null default '';
@@ -925,6 +932,7 @@ declare
     v_voucher    public.vouchers;
     v_voucher_code text := upper(left(btrim(coalesce(p_voucher_code, '')), 32));
     v_discount   numeric := 0;
+    v_unique     integer := 0;
     v_code       text;
     v_try        integer := 0;
 begin
@@ -1105,8 +1113,21 @@ begin
         end if;
     end loop;
 
-    insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc, discount_amount, voucher_code, user_id)
-    values (v_code, v_name, 'Marketplace', v_total, 'Belum Bayar', v_desc, v_discount, case when v_discount > 0 then v_voucher_code else '' end, v_user);
+    -- Kode unik 1-99 rupiah supaya admin bisa mencocokkan mutasi bank tanpa mengecek
+    -- tagihan satu per satu. Dipilih dari angka yang belum dipakai tagihan lain yang
+    -- masih menunggu pembayaran/verifikasi.
+    for v_try in 1..99 loop
+        v_unique := 1 + floor(random() * 99)::integer;
+        exit when not exists (
+            select 1 from public.invoices i
+             where i.unique_code = v_unique
+               and i.status in ('Belum Bayar', 'Menunggu Verifikasi')
+        );
+    end loop;
+    v_total := v_total + v_unique;
+
+    insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc, discount_amount, voucher_code, unique_code, user_id)
+    values (v_code, v_name, 'Marketplace', v_total, 'Belum Bayar', v_desc, v_discount, case when v_discount > 0 then v_voucher_code else '' end, v_unique, v_user);
 
     insert into public.order_items (invoice_code, product_id, variant_id, item_name, unit_price, qty)
     select v_code,
@@ -1408,7 +1429,8 @@ returns table (
     proof_path       text,
     proof_note       text,
     tracking_number  text,
-    paid_at          timestamptz
+    paid_at          timestamptz,
+    unique_code      integer
 )
 language plpgsql
 security definer
@@ -1429,7 +1451,8 @@ begin
                case when i.status in ('Menunggu Verifikasi', 'Lunas')
                      and i.delivery_option is distinct from 'ditimbun'
                     then i.shopee_link else '' end,
-               i.proof_url, i.proof_path, i.proof_note, i.tracking_number, i.paid_at_server
+               i.proof_url, i.proof_path, i.proof_note, i.tracking_number, i.paid_at_server,
+               i.unique_code
           from public.invoices i
          where upper(btrim(i.invoice_code)) = v_code
          limit 1;

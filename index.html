@@ -842,6 +842,10 @@
                             <span class="text-slate-500 font-medium">Subtotal</span>
                             <span id="inv-summary-subtotal" class="font-bold text-slate-800 shrink-0">Rp 0</span>
                         </div>
+                        <div id="inv-summary-unique-row" class="hidden flex items-center justify-between gap-2">
+                            <span class="text-slate-500 font-medium">Kode unik <span class="text-[10px] text-slate-400">(untuk pencocokan otomatis)</span></span>
+                            <span id="inv-summary-unique" class="font-bold text-slate-800 shrink-0">+ Rp 0</span>
+                        </div>
                         <div id="inv-summary-penalty-row" class="hidden flex items-center justify-between gap-2">
                             <span class="text-rose-600 font-medium">Denda keterlambatan</span>
                             <span id="inv-summary-penalty" class="font-bold text-rose-600 shrink-0">+ Rp 0</span>
@@ -860,6 +864,10 @@
                             <span>Salin Nominal</span>
                         </button>
                     </div>
+
+                    <p id="inv-unique-hint" class="hidden text-[11px] font-bold text-lilac-700 leading-relaxed">
+                        💡 Transfer <strong>tepat sampai 3 angka terakhir</strong> (kode unik) supaya admin mudah mencocokkan pembayaranmu tanpa mengecek satu per satu.
+                    </p>
                 </div>
 
                 <!-- 2. Payment Methods Card -->
@@ -2578,6 +2586,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=28" defer></script>
+    <script src="js/app.js?v=29" defer></script>
 </body>
 </html>

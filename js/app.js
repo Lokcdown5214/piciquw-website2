@@ -779,7 +779,10 @@ function formatOrderExpiryText(deadlineMs, nowMs = serverNow()) {
 }
 
 function calculateInvoicePenalty(inv) {
-    const baseAmount = Number(inv.amount || 0);
+    // Kode unik (puluhan rupiah) sudah termasuk di kolom amount, jadi dipisahkan dulu
+    // supaya denda keterlambatan dihitung dari harga pesanan saja.
+    const uniqueCode = Math.max(0, Math.round(Number(inv.unique_code || 0)));
+    const baseAmount = Math.max(0, Number(inv.amount || 0) - uniqueCode);
     const startMs = inv.created_at ? new Date(inv.created_at).getTime() : serverNow();
     const graceMs = GRACE_PERIOD_DAYS * DAY_IN_MS;
     const deadlineMs = startMs + graceMs;
@@ -798,10 +801,11 @@ function calculateInvoicePenalty(inv) {
     }
 
     const penalty = lateDays * LATE_FEE_PER_DAY;
-    const totalAmount = baseAmount + penalty;
+    const totalAmount = baseAmount + uniqueCode + penalty;
 
     return {
         baseAmount,
+        uniqueCode,
         lateDays,
         penalty,
         totalAmount,
@@ -1658,7 +1662,9 @@ async function renderCustomerInvoiceResult() {
     const subAmountEl = document.getElementById('inv-res-amount-sub');
     if (calc.isOverdue) {
         subAmountEl.classList.remove('hidden');
-        subAmountEl.textContent = `Tagihan awal ${formatRupiah(calc.baseAmount)} + denda ${calc.lateDays} hari (${formatRupiah(calc.penalty)})`;
+        subAmountEl.textContent = calc.uniqueCode > 0
+            ? `Tagihan awal ${formatRupiah(calc.baseAmount)} + kode unik ${formatRupiah(calc.uniqueCode)} + denda ${calc.lateDays} hari (${formatRupiah(calc.penalty)})`
+            : `Tagihan awal ${formatRupiah(calc.baseAmount)} + denda ${calc.lateDays} hari (${formatRupiah(calc.penalty)})`;
     } else {
         subAmountEl.classList.add('hidden');
     }
@@ -1669,6 +1675,9 @@ async function renderCustomerInvoiceResult() {
     // Kartu "Pembayaran": hanya opsi Bayar Lunas (tanpa DP).
     document.getElementById('inv-option-lunas-amount').textContent = formattedTotalRp;
     document.getElementById('inv-summary-subtotal').textContent = formatRupiah(calc.baseAmount);
+    document.getElementById('inv-summary-unique').textContent = `+ ${formatRupiah(calc.uniqueCode)}`;
+    document.getElementById('inv-summary-unique-row').classList.toggle('hidden', !(calc.uniqueCode > 0));
+    document.getElementById('inv-unique-hint').classList.toggle('hidden', !(calc.uniqueCode > 0));
     document.getElementById('inv-summary-penalty').textContent = `+ ${formatRupiah(calc.penalty)}`;
     document.getElementById('inv-summary-penalty-row').classList.toggle('hidden', !(calc.penalty > 0));
     document.getElementById('inv-lunas-option').classList.toggle('hidden', isVerified);
