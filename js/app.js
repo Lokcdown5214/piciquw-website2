@@ -3047,6 +3047,7 @@ function renderOrdersPage() {
                 </div>
                 <p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">${escapeHtml(inv.items_desc || '-')}</p>
                 ${tracking ? `<div class="flex items-center gap-1.5 text-[11px] text-slate-500"><i data-lucide="truck" class="w-3.5 h-3.5"></i> Resi: <span class="font-extrabold text-slate-700">${escapeHtml(tracking)}</span></div>` : ''}
+                ${inv.status === 'Belum Bayar' ? '<p class="text-[11px] font-bold text-amber-600 leading-relaxed">Bayar dalam 1x24 jam sejak pesanan dibuat — kalau lewat, pesanan otomatis dibatalkan.</p>' : ''}
                 <div class="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
                     <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total</span>
                     <span class="font-display font-black text-base text-slate-800">${formatRupiah(calc.totalAmount)}</span>
@@ -3207,12 +3208,16 @@ function openNotifyModal(code) {
     } else if (inv.status === 'Dibatalkan') {
         body = 'Pesanan ini sudah dibatalkan dan stok sudah dikembalikan. Kalau ini bukan kamu, balas pesan ini ya.';
     } else {
-        body = `Tagihanmu sebesar ${formatRupiah(calculateInvoicePenalty(inv).totalAmount)} masih menunggu pembayaran. Bebas denda 3 hari sejak tagihan dibuat.`;
+        body = `Tagihanmu sebesar ${formatRupiah(calculateInvoicePenalty(inv).totalAmount)} masih menunggu pembayaran. Bebas denda 3 hari sejak tagihan dibuat, tapi pesanan otomatis dibatalkan setelah 1x24 jam.`;
     }
 
     document.getElementById('notify-subtitle').textContent = `${inv.invoice_code} • ${inv.customer_name || 'customer'}`;
+    const expiryNote = inv.status === 'Belum Bayar'
+        ? '\n\nCatatan: pesanan otomatis dibatalkan kalau belum dibayar dalam 1x24 jam.'
+        : '';
+
     document.getElementById('notify-text').value =
-        `Halo ${inv.customer_name || 'Kak'}! Ini update pesanan PICIQUW kamu.\n\nKode tagihan: ${inv.invoice_code}\n\n${body}\n\nCek tagihan: ${link}`;
+        `Halo ${inv.customer_name || 'Kak'}! Ini update pesanan PICIQUW kamu.\n\nKode tagihan: ${inv.invoice_code}\n\n${body}${expiryNote}\n\nCek tagihan: ${link}`;
     openModal('notify-modal');
 }
 

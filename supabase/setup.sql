@@ -1210,9 +1210,9 @@ begin
 end;
 $$;
 
--- 4i-1c. Batalkan otomatis pesanan marketplace yang tidak dibayar setelah N hari,
---        supaya stok & kuota voucher tidak tertahan selamanya.
-create or replace function public.expire_unpaid_orders(p_days integer default 7)
+-- 4i-1c. Batalkan otomatis pesanan marketplace yang tidak dibayar setelah N hari
+--        (default 1 hari / 1x24 jam), supaya stok & kuota voucher tidak tertahan selamanya.
+create or replace function public.expire_unpaid_orders(p_days integer default 1)
 returns integer
 language plpgsql
 security definer
@@ -1231,7 +1231,7 @@ begin
         select * from public.invoices i
          where i.batch_info = 'Marketplace'
            and i.status = 'Belum Bayar'
-           and i.created_at < now() - make_interval(days => greatest(1, coalesce(p_days, 7)))
+           and i.created_at < now() - make_interval(days => greatest(1, coalesce(p_days, 1)))
          for update
     loop
         perform public.restore_order_stock(v_inv.invoice_code);
@@ -1720,7 +1720,7 @@ begin
         if exists (select 1 from cron.job where jobname = 'piciquw-expire-orders') then
             perform cron.unschedule('piciquw-expire-orders');
         end if;
-        perform cron.schedule('piciquw-expire-orders', '17 * * * *', 'select public.expire_unpaid_orders();');
+        perform cron.schedule('piciquw-expire-orders', '17 * * * *', 'select public.expire_unpaid_orders(1);');
     end if;
 end;
 $$;
