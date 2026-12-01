@@ -7,7 +7,7 @@ const ADMIN_EMAIL = "jcehyungf@gmail.com";
 // Domain publik situs, TANPA garis miring di akhir. Dipakai untuk og:image absolut
 // (preview link di WhatsApp/LINE) dan untuk membuat sitemap.xml.
 // Kosongkan kalau domainnya belum ada — situs tetap jalan normal.
-const SITE_URL = "";
+const SITE_URL = "https://lokcdown5214.github.io/piciquw-website2";
 
 // Konfigurasi Denda Keterlambatan
 const GRACE_PERIOD_DAYS = 3;
