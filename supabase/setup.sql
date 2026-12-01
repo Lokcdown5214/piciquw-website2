@@ -128,7 +128,8 @@ create table if not exists public.invoices (
     lunas_at         timestamptz,
     late_days        integer not null default 0,
     penalty_amount   numeric not null default 0,
-    proof_url        text,
+    proof_url        text,                                  -- bukti lama (bucket publik)
+    proof_path       text,                                  -- bukti baru (bucket privat piciquw-proofs)
     proof_note       text,
     paid_at          text,                                  -- teks, mis. "29 Nov 2026, 14:35"
     discount_amount  numeric not null default 0,            -- potongan voucher
@@ -146,6 +147,7 @@ alter table public.invoices add column if not exists lunas_at         timestampt
 alter table public.invoices add column if not exists late_days        integer not null default 0;
 alter table public.invoices add column if not exists penalty_amount   numeric not null default 0;
 alter table public.invoices add column if not exists proof_url        text;
+alter table public.invoices add column if not exists proof_path       text;
 alter table public.invoices add column if not exists proof_note       text;
 alter table public.invoices add column if not exists paid_at          text;
 alter table public.invoices add column if not exists discount_amount  numeric not null default 0;
@@ -304,6 +306,19 @@ create table if not exists public.qna_items (
 
 create index if not exists qna_items_category_idx
     on public.qna_items (category_id, display_order);
+
+-- 1n. Log aktivitas admin: siapa mengubah apa dan kapan (diisi trigger database).
+create table if not exists public.audit_log (
+    id          bigint generated always as identity primary key,
+    actor_email text not null default '',
+    table_name  text not null default '',
+    action      text not null default '',
+    row_id      text not null default '',
+    summary     text not null default '',
+    created_at  timestamptz not null default now()
+);
+create index if not exists audit_log_created_idx
+    on public.audit_log (created_at desc);
 
 -- Isi awal mengikuti QnA yang sebelumnya ditulis di js/content.js (hanya kalau kosong).
 do $$
@@ -525,7 +540,7 @@ begin
     for r in
         select policyname, tablename from pg_policies
          where schemaname = 'public'
-           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'product_variants', 'order_requests', 'market_sections', 'market_section_products', 'vouchers', 'restock_requests', 'qna_categories', 'qna_items')
+           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'product_variants', 'order_requests', 'market_sections', 'market_section_products', 'vouchers', 'restock_requests', 'qna_categories', 'qna_items', 'audit_log')
     loop
         execute format('drop policy %I on public.%I', r.policyname, r.tablename);
     end loop;
@@ -533,7 +548,8 @@ begin
     for r in
         select policyname from pg_policies
          where schemaname = 'storage' and tablename = 'objects'
-           and (coalesce(qual, '') ilike '%piciquw-uploads%' or coalesce(with_check, '') ilike '%piciquw-uploads%')
+           and (coalesce(qual, '') ilike '%piciquw-uploads%' or coalesce(with_check, '') ilike '%piciquw-uploads%'
+                or coalesce(qual, '') ilike '%piciquw-proofs%' or coalesce(with_check, '') ilike '%piciquw-proofs%')
     loop
         execute format('drop policy %I on storage.objects', r.policyname);
     end loop;
@@ -556,6 +572,7 @@ alter table public.restock_requests       enable row level security;
 alter table public.admins                 enable row level security;
 alter table public.qna_categories         enable row level security;
 alter table public.qna_items              enable row level security;
+alter table public.audit_log              enable row level security;   -- tanpa policy insert: hanya trigger
 
 
 -- Batch, status negara, info pembayaran: semua orang boleh melihat, hanya admin yang boleh mengubah
@@ -596,7 +613,16 @@ create policy "products_admin_semua" on public.products
 -- admin mengelola semuanya.
 create policy "product_variants_baca_publik" on public.product_variants
     for select to anon, authenticated
-    using (is_active or (select public.is_admin()));
+    using (
+        (select public.is_admin())
+        or (
+            is_active
+            and exists (
+                select 1 from public.products p
+                 where p.id = product_id and p.is_active
+            )
+        )
+    );
 create policy "product_variants_admin_semua" on public.product_variants
     for all to authenticated
     using ((select public.is_admin())) with check ((select public.is_admin()));
@@ -644,6 +670,10 @@ create policy "qna_items_admin_ubah" on public.qna_items
     for all to authenticated
     using ((select public.is_admin())) with check ((select public.is_admin()));
 
+-- Log aktivitas hanya bisa dibaca admin; penulisannya lewat trigger (security definer).
+create policy "audit_log_admin_baca" on public.audit_log
+    for select to authenticated using ((select public.is_admin()));
+
 
 -- Hak dasar tabel (Supabase terbaru tidak selalu memberi hak otomatis)
 grant usage on schema public to anon, authenticated;
@@ -679,6 +709,9 @@ grant select, insert, delete on public.admins to authenticated;             -- d
 
 grant select on public.qna_categories, public.qna_items to anon, authenticated;
 grant insert, update, delete on public.qna_categories, public.qna_items to authenticated;
+
+revoke all on public.audit_log from anon, authenticated;
+grant select on public.audit_log to authenticated;   -- dibatasi policy admin di atas
 
 grant execute on function public.is_admin() to anon, authenticated;
 
@@ -743,6 +776,17 @@ begin
             using errcode = 'P0001';
     end if;
 
+    -- Batas harian, supaya storage tidak bisa diisi terus-menerus dari satu jaringan.
+    select count(*) into v_count
+      from public.proof_uploads u
+     where u.client_key = v_key
+       and u.created_at > now() - interval '1 day';
+
+    if v_count >= 60 then
+        raise exception 'Batas unggahan bukti harian dari jaringan ini sudah tercapai. Coba lagi besok atau hubungi admin lewat LINE.'
+            using errcode = 'P0001';
+    end if;
+
     insert into public.proof_uploads (client_key, object_name) values (v_key, p_name);
     delete from public.proof_uploads d where d.created_at < now() - interval '7 days';
     return true;
@@ -768,7 +812,7 @@ begin
     if exists (
         select 1 from public.invoices i
          where i.status = 'Lunas'
-           and i.proof_url like '%/' || p_name
+           and (i.proof_path = p_name or i.proof_url like '%/' || p_name)
     ) then
         return false;
     end if;
@@ -1106,6 +1150,8 @@ $$;
 -- Tipe kolom paid_at berubah dari text ke timestamptz, jadi versi lama di-drop dulu.
 drop function if exists public.get_customer_invoice(text);
 
+drop function if exists public.get_customer_invoice(text);
+
 create or replace function public.get_customer_invoice(p_code text)
 returns table (
     invoice_code     text,
@@ -1120,6 +1166,7 @@ returns table (
     delivery_option  text,
     shopee_link      text,
     proof_url        text,
+    proof_path       text,
     proof_note       text,
     paid_at          timestamptz
 )
@@ -1142,7 +1189,7 @@ begin
                case when i.status in ('Menunggu Verifikasi', 'Lunas')
                      and i.delivery_option is distinct from 'ditimbun'
                     then i.shopee_link else '' end,
-               i.proof_url, i.proof_note, i.paid_at_server
+               i.proof_url, i.proof_path, i.proof_note, i.paid_at_server
           from public.invoices i
          where upper(btrim(i.invoice_code)) = v_code
          limit 1;
@@ -1182,9 +1229,8 @@ end;
 $$;
 
 -- 4e. Customer mengirim bukti bayar -> status jadi "Menunggu Verifikasi"
---     Alamat bukti harus berupa file di folder proofs/ bucket piciquw-uploads.
---     Host tidak dikunci, jadi tetap jalan meski project Supabase memakai custom domain.
---     Yang wajib: https + path /storage/v1/object/public/piciquw-uploads/proofs/<file>.
+--     Bukti baru dikirim sebagai path di bucket privat piciquw-proofs (proofs/<file>.jpg).
+--     URL publik lama (bucket piciquw-uploads) masih diterima untuk kompatibilitas.
 --     p_paid_at DIABAIKAN: waktu bayar diisi jam database (paid_at_server), bukan jam HP.
 create or replace function public.submit_customer_payment_proof(
     p_code        text,
@@ -1199,6 +1245,8 @@ set search_path = ''
 as $$
 declare
     v_code text := upper(btrim(coalesce(p_code, '')));
+    v_path text;
+    v_url  text;
     v_uploads integer;
 begin
     perform public.check_lookup_throttle();
@@ -1214,14 +1262,19 @@ begin
             using errcode = 'P0001';
     end if;
 
-    if p_proof_url is null
-       or length(p_proof_url) > 500
-       or p_proof_url !~ '^https://[^[:space:]/]+/storage/v1/object/public/piciquw-uploads/proofs/[^[:space:]]+$' then
+    -- Bukti baru dikirim sebagai path di bucket privat (proofs/<file>.jpg).
+    -- Bentuk URL publik lama tetap diterima supaya halaman yang masih ter-cache tidak rusak.
+    if p_proof_url ~ '^proofs/[A-Za-z0-9._-]{1,140}\.jpg$' then
+        v_path := p_proof_url;
+    elsif p_proof_url ~ '^https://[^[:space:]/]+/storage/v1/object/public/piciquw-uploads/proofs/[^[:space:]]+$' then
+        v_url := left(p_proof_url, 500);
+    else
         raise exception 'Alamat bukti pembayaran tidak valid.' using errcode = 'P0001';
     end if;
 
     update public.invoices i
-       set proof_url  = p_proof_url,
+       set proof_path = v_path,
+           proof_url  = v_url,
            proof_note = left(btrim(coalesce(p_proof_note, '')), 300),
            paid_at_server = now(),                 -- jam server, bukan jam HP customer
            status     = 'Menunggu Verifikasi'
@@ -1268,7 +1321,10 @@ grant execute on function public.server_now()                                   
 
 
 -- ---------------------------------------------------------------------
--- 5. STORAGE: bucket "piciquw-uploads" (bukti bayar + gambar QRIS)
+-- 5. STORAGE
+--    - "piciquw-uploads" (publik): foto produk & gambar QRIS.
+--    - "piciquw-proofs" (privat): bukti bayar customer. Tidak punya URL publik
+--      permanen; dibuka lewat signed URL sementara (1 jam) dari website.
 -- ---------------------------------------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('piciquw-uploads', 'piciquw-uploads', true, 5242880,
@@ -1278,14 +1334,45 @@ on conflict (id) do update
         file_size_limit = 5242880,
         allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
--- Customer: hanya boleh MENGUNGGAH file .jpg ke folder proofs/ (tidak bisa melihat daftar file / mengubah / menghapus)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('piciquw-proofs', 'piciquw-proofs', false, 5242880,
+        array['image/jpeg'])
+on conflict (id) do update
+    set public = false,
+        file_size_limit = 5242880,
+        allowed_mime_types = array['image/jpeg'];
+
+-- Apakah file ini tercatat sebagai bukti bayar sebuah tagihan?
+create or replace function public.is_invoice_proof(p_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select exists (select 1 from public.invoices i where i.proof_path = p_name);
+$$;
+
+revoke all on function public.is_invoice_proof(text) from public;
+grant execute on function public.is_invoice_proof(text) to anon, authenticated;
+
+-- Customer: hanya boleh MENGUNGGAH file .jpg ke folder proofs/ pada bucket privat.
 create policy "piciquw_unggah_bukti_bayar" on storage.objects
     for insert to anon, authenticated
     with check (
-        bucket_id = 'piciquw-uploads'
+        bucket_id = 'piciquw-proofs'
         and (storage.foldername(name))[1] = 'proofs'
         and name ~* '\.jpg$'
         and (select public.register_proof_upload(name))   -- batasi spam upload per IP
+    );
+
+-- Membaca bukti: admin, atau pemegang path file yang memang terpasang di sebuah
+-- tagihan (dibutuhkan untuk membuat signed URL). Bukan akses publik permanen.
+create policy "piciquw_baca_bukti" on storage.objects
+    for select to anon, authenticated
+    using (
+        bucket_id = 'piciquw-proofs'
+        and ((select public.is_admin()) or (select public.is_invoice_proof(name)))
     );
 
 -- Customer boleh menghapus file bukti LAMANYA sendiri setelah unggah ulang.
@@ -1293,8 +1380,7 @@ create policy "piciquw_unggah_bukti_bayar" on storage.objects
 create policy "piciquw_hapus_bukti_lama" on storage.objects
     for delete to anon, authenticated
     using (
-        bucket_id = 'piciquw-uploads'
-        and (storage.foldername(name))[1] = 'proofs'
+        bucket_id = 'piciquw-proofs'
         and (select public.can_delete_proof(name))
     );
 
@@ -1331,6 +1417,59 @@ begin
             end if;
         end loop;
     end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------
+-- 7. AUDIT LOG ADMIN (trigger, supaya tidak bisa dipalsukan dari browser)
+--    Setiap perubahan pada tabel penting dicatat: siapa (email login), tabel,
+--    aksi, id baris, dan ringkasan. Log lama (> 180 hari) dibersihkan otomatis.
+-- ---------------------------------------------------------------------
+create or replace function public.log_audit_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_actor text := coalesce(auth.jwt() ->> 'email', '');
+    v_row   jsonb;
+begin
+    -- Aksi tanpa login (mis. unggah bukti tamu) tidak dicatat di log admin.
+    if v_actor = '' then
+        return null;
+    end if;
+
+    v_row := case when tg_op = 'DELETE' then to_jsonb(old) else to_jsonb(new) end;
+
+    insert into public.audit_log (actor_email, table_name, action, row_id, summary)
+    values (
+        v_actor,
+        tg_table_name,
+        lower(tg_op),
+        coalesce(v_row ->> 'id', ''),
+        left(coalesce(
+            v_row ->> 'name', v_row ->> 'invoice_code', v_row ->> 'code',
+            v_row ->> 'title', v_row ->> 'question', v_row ->> 'email', ''
+        ), 200)
+    );
+
+    delete from public.audit_log d where d.created_at < now() - interval '180 days';
+    return null;
+end;
+$$;
+
+do $$
+declare
+    t text;
+begin
+    foreach t in array array['products', 'product_variants', 'invoices', 'vouchers', 'batches',
+                             'qna_categories', 'qna_items', 'market_sections',
+                             'market_section_products', 'admins'] loop
+        execute format('drop trigger if exists trg_audit on public.%I', t);
+        execute format('create trigger trg_audit after insert or update or delete on public.%I
+                        for each row execute function public.log_audit_change()', t);
+    end loop;
 end;
 $$;
 

@@ -15,6 +15,8 @@ let state = {
     invoices: [],
     products: [],
     productVariants: [],
+    auditLog: [],
+    proofSigned: {},           // cache signed URL bukti bayar (bucket privat)
     detailVariantId: null,
     checkoutVariantId: null,
     adminInvoiceFilter: 'ALL',
@@ -174,8 +176,10 @@ async function initApp() {
     const { data: { session } } = await sb.auth.getSession();
     await applyAuthSession(session?.user);
 
-    sb.auth.onAuthStateChange(async (_event, session) => {
+    sb.auth.onAuthStateChange(async (event, session) => {
         await applyAuthSession(session?.user);
+        // Datang dari link reset password di email -> langsung minta password baru.
+        if (event === 'PASSWORD_RECOVERY') openPasswordResetModal();
         await fetchAllData();
         renderAll();
     });
@@ -252,15 +256,19 @@ function showDataError(message) {
 async function fetchAdminExtras() {
     if (!sb || !state.user) return;
 
-    const [vouchersRes, restockRes, adminsRes] = await Promise.all([
+    const [vouchersRes, restockRes, adminsRes, auditRes] = await Promise.all([
         sb.from('vouchers').select('*').order('created_at', { ascending: false }),
         sb.from('restock_requests').select('*, products(name)').order('created_at', { ascending: false }).limit(50),
-        sb.from('admins').select('email')
+        sb.from('admins').select('email'),
+        sb.from('audit_log').select('*').order('created_at', { ascending: false }).limit(100)
     ]);
 
     if (vouchersRes.error) console.warn('Gagal memuat voucher:', vouchersRes.error.message);
     if (restockRes.error) console.warn('Gagal memuat permintaan restock:', restockRes.error.message);
     if (adminsRes.error) console.warn('Gagal memuat daftar admin:', adminsRes.error.message);
+    if (auditRes.error) console.warn('Gagal memuat log aktivitas:', auditRes.error.message);
+
+    if (auditRes.data) state.auditLog = auditRes.data;
 
     if (vouchersRes.data) state.vouchers = vouchersRes.data;
     if (restockRes.data) state.restockRequests = restockRes.data;
@@ -654,7 +662,7 @@ async function refreshActiveCustomerInvoice() {
         const fresh = Array.isArray(data) ? data[0] : data;
         if (!fresh || !state.activeCustomerInvoice || state.activeCustomerInvoice.invoice_code !== fresh.invoice_code) return;
 
-        const watched = ['status', 'delivery_option', 'shopee_link', 'proof_url', 'admin_note', 'amount', 'lunas_at'];
+        const watched = ['status', 'delivery_option', 'shopee_link', 'proof_url', 'proof_path', 'admin_note', 'amount', 'lunas_at'];
         const changed = watched.some(k => (fresh[k] ?? null) !== (inv[k] ?? null));
         if (!changed) return;
 
@@ -1189,6 +1197,7 @@ function renderAll() {
     renderDashboard();
     renderAccountUI();
     renderOrdersPage();
+    renderAuditLog();
     lucide.createIcons();
 }
 
@@ -1502,9 +1511,50 @@ async function lookupInvoiceByCode(code) {
     }
 }
 
-function renderCustomerInvoiceResult() {
+// Bukti bayar baru disimpan di bucket privat; tampilannya harus lewat signed URL
+// berumur pendek, bukan URL publik permanen.
+async function getProofDisplayUrl(inv) {
+    if (!inv) return '';
+
+    if (inv.proof_path && sb) {
+        const cached = state.proofSigned[inv.proof_path];
+        if (cached && cached.expiresAt > Date.now() + 60000) return cached.url;
+
+        try {
+            const { data, error } = await sb.storage.from(PROOF_BUCKET).createSignedUrl(inv.proof_path, 3600);
+            if (error || !data?.signedUrl) {
+                console.warn('Gagal membuat link bukti bayar:', error?.message || 'tidak ada URL');
+                return '';
+            }
+
+            state.proofSigned[inv.proof_path] = { url: data.signedUrl, expiresAt: Date.now() + 3600 * 1000 };
+            return data.signedUrl;
+        } catch (err) {
+            console.warn('Gagal membuat link bukti bayar:', err?.message || err);
+            return '';
+        }
+    }
+
+    // Bukti lama (sebelum bucket privat) masih berupa URL publik.
+    return safeHttpUrl(inv.proof_url);
+}
+
+async function openInvoiceProof(path, url, title) {
+    let src = path ? await getProofDisplayUrl({ proof_path: path }) : '';
+    if (!src) src = safeHttpUrl(url);
+    if (!src) {
+        showToast('Bukti bayar tidak bisa dibuka saat ini.', 'error');
+        return;
+    }
+    openImageLightbox(src, title || 'Bukti Bayar');
+}
+
+async function renderCustomerInvoiceResult() {
     const inv = state.activeCustomerInvoice;
     if (!inv) return;
+
+    const proofSrc = await getProofDisplayUrl(inv);
+    const hasProof = Boolean(inv.proof_path || inv.proof_url);
 
     const calc = calculateInvoicePenalty(inv);
     const isVerified = inv.status === 'Lunas';
@@ -1657,18 +1707,18 @@ function renderCustomerInvoiceResult() {
         shopeeBox.classList.add('hidden');
     }
 
-    if (isVerified && inv.proof_url) {
+    if (isVerified && proofSrc) {
         const viewBtn = document.getElementById('view-verified-proof-btn');
         viewBtn.classList.remove('hidden');
-        viewBtn.onclick = () => openImageLightbox(inv.proof_url, `Bukti Lunas — ${inv.invoice_code}`);
+        viewBtn.onclick = () => openImageLightbox(proofSrc, `Bukti Lunas — ${inv.invoice_code}`);
     } else if (isVerified) {
         document.getElementById('view-verified-proof-btn').classList.add('hidden');
     }
 
     const existingBox = document.getElementById('existing-proof-box');
-    if (!isVerified && inv.proof_url) {
+    if (!isVerified && hasProof) {
         existingBox.classList.remove('hidden');
-        document.getElementById('existing-proof-thumb').src = safeHttpUrl(inv.proof_url);
+        if (proofSrc) document.getElementById('existing-proof-thumb').src = proofSrc;
         document.getElementById('existing-proof-time').textContent = `Diunggah pada: ${formatTimestampOrRaw(inv.paid_at_server || inv.paid_at, 'Baru saja')}`;
         document.getElementById('existing-proof-note').textContent = inv.proof_note ? `"${inv.proof_note}"` : '';
         document.getElementById('proof-file-label').textContent = 'Ganti gambar bukti pembayaran (jika perlu)';
@@ -1824,21 +1874,21 @@ async function handleUploadPaymentProof(e) {
         const filePath = `proofs/${inv.invoice_code}-${Date.now()}-${randomSuffix}.jpg`;
         // Bukti sebelumnya (kalau ada) dihapus SETELAH bukti baru tersimpan, supaya
         // evidence tidak hilang kalau unggahan baru ternyata gagal.
-        const previousProofPath = getStoragePathFromPublicUrl(inv.proof_url);
+        const isLegacyProof = !inv.proof_path && Boolean(inv.proof_url);
+        const previousProofPath = inv.proof_path || getStoragePathFromPublicUrl(inv.proof_url);
 
         const { error: uploadErr } = await sb.storage
-            .from(STORAGE_BUCKET)
+            .from(PROOF_BUCKET)
             .upload(filePath, compressedBlob, { contentType: 'image/jpeg', upsert: false });
 
         if (uploadErr) throw uploadErr;
 
-        const { data: pubData } = sb.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
-        const publicUrl = pubData.publicUrl;
         const senderNote = document.getElementById('proof-sender-note').value.trim();
 
+        // Yang dikirim ke server adalah path relatif di bucket privat, bukan URL publik.
         const { error: rpcErr } = await sb.rpc('submit_customer_payment_proof', {
             p_code: inv.invoice_code,
-            p_proof_url: publicUrl,
+            p_proof_url: filePath,
             p_proof_note: senderNote,
             // Waktu bayar sekarang diisi jam server (kolom paid_at_server);
             // parameter ini dipertahankan hanya agar tanda tangan fungsi tidak berubah.
@@ -1849,7 +1899,8 @@ async function handleUploadPaymentProof(e) {
 
         // Hapus file bukti lama: best effort, kegagalan tidak boleh menggagalkan proses.
         if (previousProofPath && previousProofPath !== filePath) {
-            const { error: removeErr } = await sb.storage.from(STORAGE_BUCKET).remove([previousProofPath]);
+            const oldBucket = isLegacyProof ? STORAGE_BUCKET : PROOF_BUCKET;
+            const { error: removeErr } = await sb.storage.from(oldBucket).remove([previousProofPath]);
             if (removeErr) console.warn('Bukti lama gagal dihapus:', removeErr.message);
         }
 
@@ -1883,7 +1934,7 @@ function getFilteredAdminInvoices() {
     return state.invoices.filter(inv => {
         const matchStatus = state.adminInvoiceFilter === 'ALL'
             || (state.adminInvoiceFilter === 'BELUM_BUKTI'
-                ? (!inv.proof_url && inv.status !== 'Lunas')
+                ? (!(inv.proof_path || inv.proof_url) && inv.status !== 'Lunas')
                 : inv.status === state.adminInvoiceFilter);
         const matchSearch = !query ||
             inv.invoice_code.toLowerCase().includes(query) ||
@@ -1952,8 +2003,8 @@ function renderAdminInvoices() {
                                     <span class="text-[11px] text-slate-400 block">Lunas tanpa denda</span>
                                 `)}
                             </div>
-                            ${inv.proof_url ? `
-                                <button data-lightbox="${escapeHtml(inv.proof_url)}" data-lightbox-title="${escapeHtml('Bukti Bayar — ' + inv.invoice_code)}" class="px-3 py-1.5 rounded-xl bg-lilac-100 hover:bg-lilac-200 text-lilac-700 text-xs font-extrabold flex items-center gap-1.5 shrink-0">
+                            ${(inv.proof_path || inv.proof_url) ? `
+                                <button type="button" data-proof-path="${escapeHtml(inv.proof_path || '')}" data-proof-url="${escapeHtml(inv.proof_url || '')}" data-proof-title="${escapeHtml('Bukti Bayar — ' + inv.invoice_code)}" class="px-3 py-1.5 rounded-xl bg-lilac-100 hover:bg-lilac-200 text-lilac-700 text-xs font-extrabold flex items-center gap-1.5 shrink-0">
                                     <i data-lucide="image" class="w-3.5 h-3.5"></i> Bukti Bayar
                                 </button>
                             ` : '<span class="text-[11px] text-slate-400 italic shrink-0">Belum ada bukti</span>'}
@@ -2796,6 +2847,120 @@ async function logoutCustomer() {
 function handleAccountClick() {
     if (state.customer) switchPage('orders');
     else openCustomerAuth('login');
+}
+
+// ==================== LUPA / GANTI PASSWORD ====================
+async function handleForgotPassword() {
+    if (!sb) return;
+
+    const email = document.getElementById('customer-email-input')?.value.trim() || '';
+    if (!email) {
+        showCustomerAuthError('Isi email akunmu dulu, lalu klik "Lupa password?" lagi.');
+        document.getElementById('customer-email-input')?.focus();
+        return;
+    }
+
+    try {
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: `${getSiteBase()}/` });
+        if (error) throw error;
+        showToast('Link reset password sudah dikirim ke emailmu. Cek inbox/spam ya.');
+    } catch (err) {
+        console.error('Reset password error:', err);
+        showCustomerAuthError(authErrorMessage(err));
+    }
+}
+
+function showPasswordResetError(message) {
+    const box = document.getElementById('reset-password-error');
+    if (!box) return;
+    box.textContent = message;
+    box.classList.remove('hidden');
+}
+
+function openPasswordResetModal() {
+    const form = document.getElementById('password-reset-form');
+    if (form) form.reset();
+    document.getElementById('reset-password-error')?.classList.add('hidden');
+    openModal('password-reset-modal');
+}
+
+async function handlePasswordReset(e) {
+    e.preventDefault();
+    if (!sb) return;
+
+    const password = document.getElementById('reset-password-input').value;
+    const confirm = document.getElementById('reset-password-confirm').value;
+    const btn = document.getElementById('reset-password-submit');
+
+    if (password.length < 6) {
+        showPasswordResetError('Password minimal 6 karakter.');
+        return;
+    }
+    if (password !== confirm) {
+        showPasswordResetError('Konfirmasi password belum sama.');
+        return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan...';
+    document.getElementById('reset-password-error').classList.add('hidden');
+
+    try {
+        const { error } = await sb.auth.updateUser({ password });
+        if (error) throw error;
+        closeModal('password-reset-modal');
+        showToast('Password baru tersimpan. Kamu sudah masuk.');
+    } catch (err) {
+        console.error('Simpan password baru error:', err);
+        showPasswordResetError(authErrorMessage(err));
+    } finally {
+        btn.disabled = false;
+        btn.textContent = 'Simpan Password Baru';
+    }
+}
+
+// ==================== LOG AKTIVITAS (ADMIN) ====================
+function renderAuditLog() {
+    const list = document.getElementById('audit-log-list');
+    if (!list) return;
+
+    if (!state.auditLog.length) {
+        list.innerHTML = '<p class="text-xs text-slate-400 font-medium text-center py-6">Belum ada aktivitas tercatat.</p>';
+        return;
+    }
+
+    const tableLabels = {
+        products: 'Produk', product_variants: 'Varian produk', invoices: 'Tagihan',
+        vouchers: 'Voucher', batches: 'Batch', qna_categories: 'Kategori QnA',
+        qna_items: 'QnA', market_sections: 'Section', market_section_products: 'Isi section',
+        admins: 'Admin'
+    };
+    const actionLabels = { insert: 'menambah', update: 'mengubah', delete: 'menghapus' };
+    const actionColors = {
+        insert: 'bg-tosca-50 text-tosca-700 border-tosca-200',
+        update: 'bg-amber-50 text-amber-700 border-amber-200',
+        delete: 'bg-rose-50 text-rose-700 border-rose-200'
+    };
+
+    list.innerHTML = state.auditLog.map(row => {
+        const table = tableLabels[row.table_name] || row.table_name;
+        const action = actionLabels[row.action] || row.action;
+        const color = actionColors[row.action] || 'bg-slate-50 text-slate-600 border-slate-200';
+        return `
+            <div class="flex items-start gap-2.5 p-2.5 rounded-xl border border-slate-200 bg-white">
+                <span class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold shrink-0 ${color}">${escapeHtml(action)}</span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-[11px] font-bold text-slate-700 truncate">${escapeHtml(table)}${row.summary ? ` · ${escapeHtml(row.summary)}` : ''}</p>
+                    <p class="text-[10px] text-slate-400 font-semibold truncate">${escapeHtml(row.actor_email || '-')} · ${formatTimestampOrRaw(row.created_at, '-')}</p>
+                </div>
+            </div>`;
+    }).join('');
+}
+
+function openAuditLog() {
+    if (!state.user) return;
+    renderAuditLog();
+    openModal('audit-log-modal');
 }
 
 // ==================== PESANAN SAYA (CUSTOMER) ====================
@@ -4123,10 +4288,14 @@ function addToCartFromDetail() {
 }
 
 // Link produk bisa dibagikan (?page=market&produk=<id>) untuk jualan di LINE/X.
-function getProductShareUrl(productId) {
-    const base = String(typeof SITE_URL === 'string' ? SITE_URL : '').trim().replace(/\/+$/, '')
+// Alamat dasar situs (SITE_URL, atau lokasi halaman saat ini kalau belum diisi).
+function getSiteBase() {
+    return String(typeof SITE_URL === 'string' ? SITE_URL : '').trim().replace(/\/+$/, '')
         || `${window.location.origin}${window.location.pathname.replace(/index\.html$/i, '').replace(/\/+$/, '')}`;
-    return `${base}/?page=market&produk=${encodeURIComponent(productId)}`;
+}
+
+function getProductShareUrl(productId) {
+    return `${getSiteBase()}/?page=market&produk=${encodeURIComponent(productId)}`;
 }
 
 function shareProduct() {
@@ -4691,6 +4860,12 @@ async function syncServerTime() {
 // Satu handler klik untuk tombol yang membawa data dari database lewat data-attribute,
 // sehingga tidak ada lagi nilai dari database yang disisipkan ke dalam atribut onclick.
 document.addEventListener('click', (e) => {
+    const proofBtn = e.target.closest('[data-proof-path], [data-proof-url]');
+    if (proofBtn) {
+        openInvoiceProof(proofBtn.dataset.proofPath || '', proofBtn.dataset.proofUrl || '', proofBtn.dataset.proofTitle || 'Bukti Bayar');
+        return;
+    }
+
     const myInvoiceBtn = e.target.closest('[data-open-invoice]');
     if (myInvoiceBtn) {
         openMyInvoice(myInvoiceBtn.dataset.openInvoice);

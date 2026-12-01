@@ -2,6 +2,8 @@
 const SUPABASE_URL = "https://xljplqzbbvrvrsvruhvg.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_K4zkLYLPzIrilJbc0UjqUg_s02vKbvG";
 const STORAGE_BUCKET = "piciquw-uploads";
+// Bukti bayar disimpan di bucket privat (tidak ada URL publik permanen).
+const PROOF_BUCKET = "piciquw-proofs";
 const ADMIN_EMAIL = "jcehyungf@gmail.com";
 
 // Domain publik situs, TANPA garis miring di akhir. Dipakai untuk og:image absolut
