@@ -18,24 +18,65 @@
  *   Folder `backups/` sudah di-.gitignore supaya data tagihan customer tidak
  *   ikut masuk repository.
  *
- * MENJADWALKAN (Windows, tiap hari jam 21:00)
- *   Simpan key di User environment variable:
+ * MENJADWALKAN OTOMATIS (Windows)
+ *   Simpan key di User environment variable dulu:
  *     setx SUPABASE_SERVICE_ROLE_KEY "sb_secret_xxx"
- *   Lalu daftarkan tugas:
- *     schtasks /create /tn "PICIQUW Backup" /tr "bun run backup" /sc daily /st 21:00
- *   (jalankan dari folder proyek, atau ganti /tr dengan path lengkap + BUN).
+ *   Lalu daftarkan tugas harian jam 21:00 sekali saja:
+ *     bun run backup:install
+ *   (skrip ini membuat Task Scheduler "PICIQUW Backup" dengan Bun yang sedang dipakai).
  *
  *   Di hosting/cron Linux: `0 21 * * * cd /path/website && bun run backup`.
+ *   Hapus tugas: schtasks /delete /tn "PICIQUW Backup" /f
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 
-const TABLES = ["batches", "country_settings", "payment_settings", "invoices", "invoice_lookup_misses"];
+const TABLES = [
+  "batches",
+  "country_settings",
+  "payment_settings",
+  "invoices",
+  "order_items",
+  "products",
+  "product_variants",
+  "vouchers",
+  "market_sections",
+  "market_section_products",
+  "profiles",
+  "admins",
+  "qna_categories",
+  "qna_items",
+  "restock_requests",
+  "invoice_lookup_misses"
+];
 const PAGE_SIZE = 1000;
 
 const baseUrl = (process.env.SUPABASE_URL || "https://xljplqzbbvrvrsvruhvg.supabase.co").replace(/\/+$/, "");
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+
+// Daftarkan backup harian ke Windows Task Scheduler (tanpa perlu mengetik schtasks manual).
+if (process.argv.includes("--install-task")) {
+  const taskName = "PICIQUW Backup";
+  const bunPath = process.execPath;
+  const scriptPath = join(process.cwd(), "scripts", "backup.js");
+
+  const result = spawnSync(
+    "schtasks",
+    ["/create", "/tn", taskName, "/tr", `"${bunPath}" "${scriptPath}"`, "/sc", "daily", "/st", "21:00", "/f"],
+    { stdio: "inherit", shell: true }
+  );
+
+  if (result.status !== 0) {
+    console.error("\nGagal mendaftarkan tugas. Jalankan terminal sebagai administrator lalu ulangi.");
+    process.exit(result.status || 1);
+  }
+
+  console.log(`\nTugas "${taskName}" terdaftar: setiap hari 21:00.`);
+  console.log("Pastikan SUPABASE_SERVICE_ROLE_KEY sudah disimpan sebagai User environment variable (setx).");
+  process.exit(0);
+}
 
 if (!serviceKey) {
   console.error(

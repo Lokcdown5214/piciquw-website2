@@ -108,8 +108,14 @@ create table if not exists public.payment_settings (
     id               text primary key,
     qris_url         text not null default '',
     payment_methods  jsonb not null default '[]'::jsonb,   -- [{label, number, holder}, ...]
-    payment_note     text not null default ''
+    payment_note     text not null default '',
+    order_expiry_hours integer not null default 24         -- batas bayar pesanan marketplace (jam)
 );
+
+alter table public.payment_settings add column if not exists order_expiry_hours integer not null default 24;
+alter table public.payment_settings drop constraint if exists payment_settings_order_expiry_hours_check;
+alter table public.payment_settings add constraint payment_settings_order_expiry_hours_check
+    check (order_expiry_hours between 1 and 168);
 
 -- 1d. Tagihan customer
 create table if not exists public.invoices (
@@ -160,6 +166,24 @@ alter table public.invoices add column if not exists user_id          uuid refer
 alter table public.invoices drop constraint if exists invoices_unique_code_check;
 alter table public.invoices add constraint invoices_unique_code_check
     check (unique_code >= 0 and unique_code <= 99);
+
+-- Kode unik harus benar-benar unik di antara tagihan yang masih menunggu pembayaran,
+-- supaya admin bisa mencocokkan mutasi bank tanpa kebingungan. Tagihan lama (0) diabaikan.
+do $$
+begin
+    create unique index if not exists invoices_unique_code_unpaid_idx
+        on public.invoices (unique_code)
+        where unique_code > 0 and status in ('Belum Bayar', 'Menunggu Verifikasi');
+exception when unique_violation then
+    raise notice 'Index kode unik dilewati: masih ada kode unik ganda pada tagihan terbuka.';
+end;
+$$;
+
+-- Status pengiriman pesanan setelah lunas (dikosongkan kalau belum diproses).
+alter table public.invoices add column if not exists shipping_status text not null default '';
+alter table public.invoices drop constraint if exists invoices_shipping_status_check;
+alter table public.invoices add constraint invoices_shipping_status_check
+    check (shipping_status in ('', 'Dikemas', 'Dikirim', 'Selesai'));
 create index if not exists invoices_user_idx on public.invoices (user_id, created_at desc);
 alter table public.invoices add column if not exists cancelled_at     timestamptz;
 alter table public.invoices add column if not exists tracking_number  text not null default '';
@@ -935,6 +959,7 @@ declare
     v_unique     integer := 0;
     v_code       text;
     v_try        integer := 0;
+    v_seed       integer := floor(random() * 99)::integer;
 begin
     if v_name = '' then
         raise exception 'Nama pemesan wajib diisi.' using errcode = 'P0001';
@@ -1114,10 +1139,11 @@ begin
     end loop;
 
     -- Kode unik 1-99 rupiah supaya admin bisa mencocokkan mutasi bank tanpa mengecek
-    -- tagihan satu per satu. Dipilih dari angka yang belum dipakai tagihan lain yang
-    -- masih menunggu pembayaran/verifikasi.
+    -- tagihan satu per satu. Advisory lock + unique index parsial mencegah dua pesanan
+    -- bersamaan mendapat kode yang sama.
+    perform pg_advisory_xact_lock(hashtext('piciquw_unique_code'));
     for v_try in 1..99 loop
-        v_unique := 1 + floor(random() * 99)::integer;
+        v_unique := 1 + ((v_seed + v_try - 1) % 99);
         exit when not exists (
             select 1 from public.invoices i
              where i.unique_code = v_unique
@@ -1228,12 +1254,18 @@ begin
            late_days = 0,
            penalty_amount = 0
      where i.id = v_inv.id;
+
+    -- Jejak audit: customer membatalkan pesanannya sendiri.
+    insert into public.audit_log (actor_email, table_name, action, row_id, summary)
+    values (coalesce((select p.email from public.profiles p where p.user_id = auth.uid()), 'customer'),
+            'invoices', 'update', v_code, 'Customer membatalkan pesanannya');
 end;
 $$;
 
--- 4i-1c. Batalkan otomatis pesanan marketplace yang tidak dibayar setelah N hari
---        (default 1 hari / 1x24 jam), supaya stok & kuota voucher tidak tertahan selamanya.
-create or replace function public.expire_unpaid_orders(p_days integer default 1)
+-- 4i-1c. Batalkan otomatis pesanan marketplace yang tidak dibayar setelah N jam.
+--        Default mengikuti payment_settings.order_expiry_hours (awal 24 jam), supaya
+--        admin bisa mempercepat pengembalian stok kalau perlu.
+create or replace function public.expire_unpaid_orders(p_hours integer default null)
 returns integer
 language plpgsql
 security definer
@@ -1242,6 +1274,9 @@ as $$
 declare
     v_inv   public.invoices;
     v_count integer := 0;
+    v_hours integer := greatest(1, coalesce(p_hours,
+                 (select ps.order_expiry_hours from public.payment_settings ps where ps.id = 'default'),
+                 24));
 begin
     -- Pemanggilan dari cron berjalan tanpa JWT (auth.uid() null) dan tetap diizinkan.
     if auth.uid() is not null and not public.is_admin() then
@@ -1252,7 +1287,7 @@ begin
         select * from public.invoices i
          where i.batch_info = 'Marketplace'
            and i.status = 'Belum Bayar'
-           and i.created_at < now() - make_interval(days => greatest(1, coalesce(p_days, 1)))
+           and i.created_at < now() - make_interval(hours => v_hours)
          for update
     loop
         perform public.restore_order_stock(v_inv.invoice_code);
@@ -1264,12 +1299,153 @@ begin
                penalty_amount = 0
          where i.id = v_inv.id;
 
+        -- Jejak audit: pembatalan otomatis oleh sistem.
+        insert into public.audit_log (actor_email, table_name, action, row_id, summary)
+        values ('sistem', 'invoices', 'update', v_inv.invoice_code, 'Kedaluwarsa otomatis (belum dibayar)');
+
         v_count := v_count + 1;
     end loop;
 
     return v_count;
 end;
 $$;
+
+-- 4i-1c-2. Semua tagihan baru yang belum dibayar otomatis mendapat kode unik 1-99,
+--          termasuk tagihan manual buatan admin, supaya pencocokan mutasi bank konsisten.
+create or replace function public.assign_invoice_unique_code()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_seed integer := floor(random() * 99)::integer;
+    v_try  integer := 0;
+    v_code integer := 0;
+begin
+    if coalesce(new.unique_code, 0) > 0 or new.status not in ('Belum Bayar', 'Menunggu Verifikasi') then
+        return new;
+    end if;
+
+    perform pg_advisory_xact_lock(hashtext('piciquw_unique_code'));
+
+    for v_try in 1..99 loop
+        v_code := 1 + ((v_seed + v_try - 1) % 99);
+        exit when not exists (
+            select 1 from public.invoices i
+             where i.unique_code = v_code
+               and i.status in ('Belum Bayar', 'Menunggu Verifikasi')
+        );
+    end loop;
+
+    new.unique_code := v_code;
+    new.amount := coalesce(new.amount, 0) + v_code;
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_invoice_unique_code on public.invoices;
+create trigger trg_invoice_unique_code
+    before insert on public.invoices
+    for each row execute function public.assign_invoice_unique_code();
+
+-- 4i-1c-2b. RPC lama untuk tagihan manual (opsional, dipakai kalau admin butuh
+--           membuat tagihan tanpa membuka form).
+create or replace function public.create_manual_invoice(
+    p_customer_name text,
+    p_batch_info    text,
+    p_items_desc    text,
+    p_amount        numeric,
+    p_admin_note    text default '',
+    p_unique_code   boolean default true
+)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_name   text := left(btrim(coalesce(p_customer_name, '')), 80);
+    v_batch  text := left(btrim(coalesce(p_batch_info, '')), 80);
+    v_desc   text := left(btrim(coalesce(p_items_desc, '')), 500);
+    v_note   text := left(btrim(coalesce(p_admin_note, '')), 300);
+    v_amount numeric := greatest(0, round(coalesce(p_amount, 0)));
+    v_unique integer := 0;
+    v_seed   integer := floor(random() * 99)::integer;
+    v_try    integer := 0;
+    v_code   text;
+begin
+    if not public.is_admin() then
+        raise exception 'Hanya admin yang boleh membuat tagihan manual.' using errcode = 'P0001';
+    end if;
+
+    if v_name = '' then
+        raise exception 'Nama customer wajib diisi.' using errcode = 'P0001';
+    end if;
+
+    if v_amount <= 0 then
+        raise exception 'Nominal tagihan harus lebih dari 0.' using errcode = 'P0001';
+    end if;
+
+    loop
+        v_try := v_try + 1;
+        v_code := 'PCQ-MAN-' || upper(substr(md5(random()::text), 1, 4)) || '-' || upper(substr(md5(random()::text), 9, 4));
+        exit when not exists (select 1 from public.invoices i where i.invoice_code = v_code);
+        if v_try >= 5 then
+            raise exception 'Gagal membuat kode tagihan. Coba lagi.' using errcode = 'P0001';
+        end if;
+    end loop;
+
+    if p_unique_code then
+        perform pg_advisory_xact_lock(hashtext('piciquw_unique_code'));
+        for v_try in 1..99 loop
+            v_unique := 1 + ((v_seed + v_try - 1) % 99);
+            exit when not exists (
+                select 1 from public.invoices i
+                 where i.unique_code = v_unique
+                   and i.status in ('Belum Bayar', 'Menunggu Verifikasi')
+            );
+        end loop;
+        v_amount := v_amount + v_unique;
+    end if;
+
+    insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc, admin_note, unique_code)
+    values (v_code, v_name, coalesce(nullif(v_batch, ''), 'Manual'), v_amount, 'Belum Bayar', v_desc, v_note, v_unique);
+
+    insert into public.audit_log (actor_email, table_name, action, row_id, summary)
+    values (coalesce(auth.jwt() ->> 'email', 'admin'), 'invoices', 'insert', v_code, 'Tagihan manual dibuat');
+
+    return v_code;
+end;
+$$;
+
+revoke all on function public.create_manual_invoice(text, text, text, numeric, text, boolean) from public, anon;
+grant execute on function public.create_manual_invoice(text, text, text, numeric, text, boolean) to authenticated;
+
+-- 4i-1c-3. Apakah jadwal pembatalan otomatis (pg_cron) aktif? Dipakai badge dashboard admin.
+create or replace function public.order_cron_status()
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_ok boolean := false;
+begin
+    if not public.is_admin() then
+        raise exception 'Hanya admin yang boleh memeriksa status jadwal.' using errcode = 'P0001';
+    end if;
+
+    if to_regclass('cron.job') is not null then
+        execute 'select exists (select 1 from cron.job where jobname = $1)' into v_ok using 'piciquw-expire-orders';
+    end if;
+
+    return v_ok;
+end;
+$$;
+
+revoke all on function public.order_cron_status() from public, anon;
+grant execute on function public.order_cron_status() to authenticated;
 
 -- 4i-1d. Profil otomatis untuk setiap akun customer baru + isi data akun lama.
 create or replace function public.handle_new_customer()
@@ -1285,6 +1461,32 @@ begin
     return new;
 end;
 $$;
+
+-- Email & pemilik profil dikunci: hanya trigger yang boleh mengisinya, supaya customer
+-- tidak bisa memalsukan email di daftar pelanggan admin.
+create or replace function public.lock_profile_identity()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+    if tg_op = 'INSERT' then
+        new.email := coalesce((select u.email from auth.users u where u.id = new.user_id), '');
+        return new;
+    end if;
+
+    new.user_id := old.user_id;
+    new.email := old.email;
+    new.created_at := old.created_at;
+    new.updated_at := now();
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_lock_profile_identity on public.profiles;
+create trigger trg_lock_profile_identity
+    before insert or update on public.profiles
+    for each row execute function public.lock_profile_identity();
 
 drop trigger if exists trg_new_customer_profile on auth.users;
 create trigger trg_new_customer_profile
@@ -1398,7 +1600,7 @@ begin
      where m.client_key = public.request_client_key()
        and m.created_at > now() - interval '10 minutes';
 
-    if v_misses >= 15 then
+    if v_misses >= 8 then
         raise exception 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.' using errcode = 'P0001';
     end if;
 end;
@@ -1743,7 +1945,7 @@ begin
         if exists (select 1 from cron.job where jobname = 'piciquw-expire-orders') then
             perform cron.unschedule('piciquw-expire-orders');
         end if;
-        perform cron.schedule('piciquw-expire-orders', '17 * * * *', 'select public.expire_unpaid_orders(1);');
+        perform cron.schedule('piciquw-expire-orders', '17 * * * *', 'select public.expire_unpaid_orders();');
     end if;
 end;
 $$;

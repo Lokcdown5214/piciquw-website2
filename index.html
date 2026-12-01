@@ -569,6 +569,7 @@
                                 <i data-lucide="plus-circle" class="w-4 h-4"></i>
                                 <span>Buat Kode Tagihan</span>
                             </button>
+                            <span id="order-cron-badge" class="hidden px-3 py-2 rounded-2xl text-[11px] font-extrabold border"></span>
                         </div>
                     </div>
 
@@ -2261,6 +2262,7 @@
                     <div>
                         <label class="block text-xs font-bold text-slate-600 mb-1.5">Tagihan Awal (Rp)</label>
                         <input type="number" id="inv-amount-input" min="0" step="100" placeholder="150000" required class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-extrabold text-slate-800">
+                        <p class="text-[11px] text-slate-400 font-medium mt-1">Kode unik 1–99 rupiah ditambahkan otomatis untuk tagihan baru yang belum dibayar.</p>
                     </div>
                     <div>
                         <label class="block text-xs font-bold text-slate-600 mb-1.5">Status Tagihan</label>
@@ -2519,6 +2521,12 @@
                 </div>
 
                 <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Batas Bayar Pesanan Marketplace (jam)</label>
+                    <input type="number" id="admin-order-expiry-hours" min="1" max="168" step="1" value="24" class="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs sm:text-sm font-extrabold text-slate-800">
+                    <p class="text-[11px] text-slate-400 font-medium mt-1">Pesanan yang belum dibayar dibatalkan otomatis setelah sekian jam (1–168). Countdown di halaman customer ikut menyesuaikan.</p>
+                </div>
+
+                <div>
                     <label class="block text-xs font-bold text-slate-600 mb-1.5">Catatan Tambahan Pembayaran (Gunakan awalan <span class="text-rose-600 font-extrabold">NOTES:</span> untuk kotak merah)</label>
                     <textarea id="admin-payment-note" rows="3" placeholder="Contoh:&#10;Pastikan nominal sesuai total tagihan sebelum upload bukti.&#10;NOTES: UNTUK PEMBAYARAN LEWAT QRIS MAKSIMAL 200K YA GUYS !!!!" class="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs sm:text-sm leading-relaxed"></textarea>
                 </div>
@@ -2586,6 +2594,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=29" defer></script>
+    <script src="js/app.js?v=30" defer></script>
 </body>
 </html>

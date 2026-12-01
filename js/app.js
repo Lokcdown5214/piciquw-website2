@@ -23,6 +23,9 @@ let state = {
     detailVariantId: null,
     checkoutVariantId: null,
     adminInvoiceFilter: 'ALL',
+    adminInvoiceLimit: 20,
+    customerLimit: 20,
+    orderLimit: 12,
     activeCustomerInvoice: null,
     formInvoiceKey: null,
     serverOffsetMs: 0,
@@ -46,15 +49,13 @@ let state = {
     paymentSettings: {
         qris_url: '',
         payment_methods: [],
-        payment_note: ''
+        payment_note: '',
+        order_expiry_hours: 24
     }
 };
 
 let sb = null;
 let countdownInterval = null;
-
-// Batas waktu pembayaran pesanan marketplace: harus sama dengan expire_unpaid_orders() di Supabase.
-const ORDER_EXPIRY_MS = 24 * 60 * 60 * 1000;   // 1x24 jam
 
 // QRIS hanya ditampilkan untuk tagihan sampai nominal ini. Di atasnya customer wajib transfer bank.
 const QRIS_MAX_AMOUNT = 200000;
@@ -329,7 +330,8 @@ async function fetchAllData() {
             state.paymentSettings = {
                 qris_url: paymentRes.data.qris_url || '',
                 payment_methods: Array.isArray(paymentRes.data.payment_methods) ? paymentRes.data.payment_methods : [],
-                payment_note: paymentRes.data.payment_note || ''
+                payment_note: paymentRes.data.payment_note || '',
+                order_expiry_hours: Math.min(168, Math.max(1, Number(paymentRes.data.order_expiry_hours) || 24))
             };
         }
 
@@ -761,7 +763,9 @@ function updateCustomerCountdownDOM(deadlineMs, nowMs = serverNow()) {
 
 function getOrderExpiryMs(inv) {
     const createdMs = inv?.created_at ? new Date(inv.created_at).getTime() : NaN;
-    return Number.isFinite(createdMs) ? createdMs + ORDER_EXPIRY_MS : NaN;
+    // Batas bayar mengikuti pengaturan admin (payment_settings.order_expiry_hours).
+    const hours = Math.min(168, Math.max(1, Number(state.paymentSettings?.order_expiry_hours) || 24));
+    return Number.isFinite(createdMs) ? createdMs + hours * 60 * 60 * 1000 : NaN;
 }
 
 function formatOrderExpiryText(deadlineMs, nowMs = serverNow()) {
@@ -1232,6 +1236,7 @@ function renderDashboard() {
     }
 
     renderCustomerList();
+    loadOrderCronStatus();
 
     lucide.createIcons();
 }
@@ -2032,7 +2037,9 @@ function renderAdminInvoices() {
         return;
     }
 
-    container.innerHTML = filtered.map(inv => {
+    const visible = filtered.slice(0, state.adminInvoiceLimit);
+
+    container.innerHTML = visible.map(inv => {
         const shareUrl = `${window.location.origin}${window.location.pathname}?kode=${encodeURIComponent(inv.invoice_code)}`;
         const hasShopee = Boolean(inv.shopee_link && inv.shopee_link.trim());
         const isStockpile = inv.delivery_option === 'ditimbun';
@@ -2108,6 +2115,12 @@ function renderAdminInvoices() {
                         `}
                     </div>
 
+                    ${isLunas ? `<div class="flex items-center gap-2 text-[11px] font-bold text-slate-500">
+                        <i data-lucide="package" class="w-3.5 h-3.5 text-tosca-600"></i> Pengiriman:
+                        <select onchange="updateInvoiceShipping('${inv.id}', this.value)" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold">
+                            ${['', 'Dikemas', 'Dikirim', 'Selesai'].map(s => `<option value="${s}" ${(inv.shipping_status || '') === s ? 'selected' : ''}>${s || 'Belum diproses'}</option>`).join('')}
+                        </select>
+                    </div>` : ''}
                     ${inv.proof_note ? `<div class="text-[11px] text-slate-500 italic">Catatan pengirim: "${escapeHtml(inv.proof_note)}"</div>` : ''}
                     ${(inv.paid_at_server || inv.paid_at) ? `<div class="text-[11px] text-tosca-600 font-bold flex items-center gap-1">
                         <i data-lucide="clock" class="w-3 h-3"></i>
@@ -2142,9 +2155,56 @@ function renderAdminInvoices() {
                 </div>
             </div>
         `;
-    }).join('');
+    }).join('') + renderLoadMoreHtml('admin-invoices', filtered.length, visible.length);
 
     lucide.createIcons();
+}
+
+function renderLoadMoreHtml(kind, total, shown) {
+    if (total <= shown) return '';
+    return `<div class="col-span-full text-center pt-1">
+        <button type="button" data-load-more="${kind}" class="px-4 py-2.5 rounded-2xl bg-white border-2 border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-extrabold transition">
+            Tampilkan ${Math.min(20, total - shown)} lainnya (${shown}/${total})
+        </button>
+    </div>`;
+}
+
+async function updateInvoiceShipping(id, value) {
+    if (!state.user || !sb) return;
+    const { error } = await sb.from('invoices').update({ shipping_status: value || '' }).eq('id', id);
+    if (error) {
+        showToast('Gagal menyimpan status pengiriman.', 'error');
+        return;
+    }
+    const inv = state.invoices.find(i => i.id === id);
+    if (inv) inv.shipping_status = value || '';
+    showToast(value ? `Status pengiriman: ${value}` : 'Status pengiriman dikosongkan');
+}
+
+async function loadOrderCronStatus() {
+    const badge = document.getElementById('order-cron-badge');
+    if (!badge) return;
+    if (!state.user || !sb) {
+        badge.classList.add('hidden');
+        return;
+    }
+    try {
+        const { data, error } = await sb.rpc('order_cron_status');
+        if (error) {
+            badge.classList.add('hidden');
+            return;
+        }
+        const aktif = data === true;
+        badge.className = `px-3 py-2 rounded-2xl text-[11px] font-extrabold border ${aktif
+            ? 'bg-tosca-50 text-tosca-700 border-tosca-200'
+            : 'bg-amber-50 text-amber-700 border-amber-300'}`;
+        badge.textContent = aktif ? '⏱️ Pembatalan otomatis aktif' : '⚠️ Jadwal pembatalan otomatis tidak aktif';
+        badge.title = aktif
+            ? 'pg_cron menjalankan expire_unpaid_orders() setiap jam.'
+            : 'Aktifkan ekstensi pg_cron lalu jalankan ulang supabase/setup.sql supaya pesanan kedaluwarsa otomatis.';
+    } catch (err) {
+        badge.classList.add('hidden');
+    }
 }
 
 // ==================== VOUCHER (ADMIN) ====================
@@ -2733,6 +2793,7 @@ async function quickUpdateInvoiceStatus(id, newStatus) {
 function openPaymentSettingsModal() {
     document.getElementById('admin-qris-url').value = state.paymentSettings.qris_url || '';
     document.getElementById('admin-payment-note').value = state.paymentSettings.payment_note || '';
+    document.getElementById('admin-order-expiry-hours').value = state.paymentSettings.order_expiry_hours || 24;
     syncAdminQrisPreview();
 
     const listEl = document.getElementById('admin-payment-methods-list');
@@ -2810,7 +2871,8 @@ async function handleSavePaymentSettings(e) {
         id: 'default',
         qris_url: document.getElementById('admin-qris-url').value.trim(),
         payment_methods: methods,
-        payment_note: document.getElementById('admin-payment-note').value.trim()
+        payment_note: document.getElementById('admin-payment-note').value.trim(),
+        order_expiry_hours: Math.min(168, Math.max(1, Math.round(Number(document.getElementById('admin-order-expiry-hours').value) || 24)))
     };
 
     const { error } = await sb.from('payment_settings').upsert(payload);
@@ -3091,7 +3153,8 @@ function renderOrdersPage() {
     listEl.classList.toggle('hidden', rows.length === 0);
     emptyEl.classList.toggle('hidden', rows.length > 0);
 
-    listEl.innerHTML = rows.map(inv => {
+    const visibleRows = rows.slice(0, state.orderLimit);
+    listEl.innerHTML = visibleRows.map(inv => {
         const calc = calculateInvoicePenalty(inv);
         const created = inv.created_at ? new Date(inv.created_at) : null;
         const canCancel = inv.status === 'Belum Bayar' || inv.status === 'Bukti Ditolak';
@@ -3109,6 +3172,7 @@ function renderOrdersPage() {
                 </div>
                 <p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">${escapeHtml(inv.items_desc || '-')}</p>
                 ${tracking ? `<div class="flex items-center gap-1.5 text-[11px] text-slate-500"><i data-lucide="truck" class="w-3.5 h-3.5"></i> Resi: <span class="font-extrabold text-slate-700">${escapeHtml(tracking)}</span></div>` : ''}
+                ${(inv.shipping_status || '').trim() ? `<div class="flex items-center gap-1.5 text-[11px] font-extrabold text-tosca-700"><i data-lucide="package-check" class="w-3.5 h-3.5"></i> ${escapeHtml(inv.shipping_status)}</div>` : ''}
                 ${inv.status === 'Belum Bayar' ? `<p class="text-[11px] font-bold text-amber-600 leading-relaxed flex items-center gap-1.5"><i data-lucide="timer" class="w-3.5 h-3.5 shrink-0"></i><span data-order-expiry="${Number.isFinite(getOrderExpiryMs(inv)) ? getOrderExpiryMs(inv) : ''}">${escapeHtml(formatOrderExpiryText(getOrderExpiryMs(inv)))}</span></p>` : ''}
                 <div class="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
                     <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total</span>
@@ -3119,7 +3183,7 @@ function renderOrdersPage() {
                     ${canCancel ? `<button type="button" data-cancel-invoice="${escapeHtml(inv.invoice_code)}" class="px-3.5 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-600 text-xs font-extrabold shrink-0 transition">Batalkan</button>` : ''}
                 </div>
             </article>`;
-    }).join('');
+    }).join('') + renderLoadMoreHtml('orders', rows.length, visibleRows.length);
 }
 
 function fillProfileForm() {
@@ -3232,7 +3296,9 @@ function renderCustomerList() {
         return;
     }
 
-    list.innerHTML = profiles.slice(0, 40).map(p => {
+    const visibleProfiles = profiles.slice(0, state.customerLimit);
+
+    list.innerHTML = visibleProfiles.map(p => {
         const orders = state.invoices.filter(inv => inv.user_id === p.user_id);
         const paid = orders.filter(inv => inv.status === 'Lunas');
         const total = paid.reduce((sum, inv) => sum + calculateInvoicePenalty(inv).totalAmount, 0);
@@ -3247,7 +3313,9 @@ function renderCustomerList() {
                 </div>
                 ${chatUrl ? `<a href="${escapeHtml(chatUrl)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600 shrink-0">Chat</a>` : ''}
             </div>`;
-    }).join('');
+    }).join('') + (profiles.length > visibleProfiles.length
+        ? `<button type="button" data-load-more="customers" class="w-full py-2 rounded-xl bg-white border border-slate-200 text-[11px] font-extrabold text-slate-600 hover:bg-slate-50 transition">Tampilkan lebih banyak (${visibleProfiles.length}/${profiles.length})</button>`
+        : '');
 }
 
 // ==================== NOTIFIKASI LINE / TELEGRAM (ADMIN) ====================
@@ -5183,6 +5251,22 @@ document.addEventListener('click', (e) => {
     const cancelOrderBtn = e.target.closest('[data-cancel-invoice]');
     if (cancelOrderBtn) {
         handleCancelOrder(cancelOrderBtn.dataset.cancelInvoice);
+        return;
+    }
+
+    const loadMoreBtn = e.target.closest('[data-load-more]');
+    if (loadMoreBtn) {
+        const kind = loadMoreBtn.dataset.loadMore;
+        if (kind === 'admin-invoices') {
+            state.adminInvoiceLimit += 20;
+            renderAdminInvoices();
+        } else if (kind === 'customers') {
+            state.customerLimit += 20;
+            renderCustomerList();
+        } else if (kind === 'orders') {
+            state.orderLimit += 12;
+            renderOrdersPage();
+        }
         return;
     }
 

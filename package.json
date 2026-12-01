@@ -7,6 +7,8 @@
     "build:css": "tailwindcss -i ./css/tailwind.src.css -o ./css/tailwind.css --minify",
     "watch:css": "tailwindcss -i ./css/tailwind.src.css -o ./css/tailwind.css --watch",
     "backup": "bun run scripts/backup.js",
+    "backup:install": "bun run scripts/backup.js --install-task",
+    "remind": "bun run scripts/remind-orders.js",
     "sitemap": "bun run scripts/gen-sitemap.js"
   },
   "devDependencies": {
