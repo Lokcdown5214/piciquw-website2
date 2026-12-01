@@ -132,7 +132,8 @@ create table if not exists public.invoices (
     proof_note       text,
     paid_at          text,                                  -- teks, mis. "29 Nov 2026, 14:35"
     discount_amount  numeric not null default 0,            -- potongan voucher
-    voucher_code     text not null default ''
+    voucher_code     text not null default '',
+    user_id          uuid references auth.users (id) on delete set null   -- akun customer pemilik pesanan
 );
 
 -- Kalau tabel invoices/batches sudah ada dari versi lama, pastikan kolom-kolomnya lengkap
@@ -149,6 +150,8 @@ alter table public.invoices add column if not exists proof_note       text;
 alter table public.invoices add column if not exists paid_at          text;
 alter table public.invoices add column if not exists discount_amount  numeric not null default 0;
 alter table public.invoices add column if not exists voucher_code     text not null default '';
+alter table public.invoices add column if not exists user_id          uuid references auth.users (id) on delete set null;
+create index if not exists invoices_user_idx on public.invoices (user_id, created_at desc);
 alter table public.batches  add column if not exists note             text not null default '';
 alter table public.batches  add column if not exists updated_at       text;
 
@@ -571,6 +574,12 @@ create policy "payment_settings_admin_ubah" on public.payment_settings
 create policy "invoices_admin_semua" on public.invoices
     for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
 
+-- Customer hanya bisa membaca tagihan miliknya sendiri (halaman "Pesanan Saya").
+-- Menulis/mengubah tagihan tetap hanya lewat admin atau fungsi RPC di bawah.
+create policy "invoices_baca_sendiri" on public.invoices
+    for select to authenticated
+    using (user_id is not null and user_id = auth.uid());
+
 -- Percobaan kode tagihan yang gagal: admin boleh melihat, anon sama sekali tidak.
 create policy "invoice_lookup_misses_admin_baca" on public.invoice_lookup_misses
     for select to authenticated using ((select public.is_admin()));
@@ -807,6 +816,7 @@ declare
     v_name       text := left(btrim(coalesce(p_customer_name, '')), 80);
     v_contact    text := left(btrim(coalesce(p_contact, '')), 80);
     v_note       text := left(btrim(coalesce(p_note, '')), 200);
+    v_user       uuid := auth.uid();   -- akun customer yang sedang login
     v_voucher    public.vouchers;
     v_voucher_code text := upper(left(btrim(coalesce(p_voucher_code, '')), 32));
     v_discount   numeric := 0;
@@ -819,6 +829,11 @@ begin
 
     if v_contact = '' then
         raise exception 'Kontak LINE/WhatsApp wajib diisi supaya admin bisa menghubungimu.' using errcode = 'P0001';
+    end if;
+
+    -- Pesanan harus terikat ke akun customer supaya bisa dipantau di halaman Pesanan Saya.
+    if v_user is null then
+        raise exception 'Masuk atau daftar akun customer dulu supaya pesananmu bisa dipantau.' using errcode = 'P0001';
     end if;
 
     -- Maks 5 pesanan per IP per jam, supaya tidak ada yang membanjiri tabel tagihan.
@@ -975,8 +990,8 @@ begin
         end if;
     end loop;
 
-    insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc, discount_amount, voucher_code)
-    values (v_code, v_name, 'Marketplace', v_total, 'Belum Bayar', v_desc, v_discount, case when v_discount > 0 then v_voucher_code else '' end);
+    insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc, discount_amount, voucher_code, user_id)
+    values (v_code, v_name, 'Marketplace', v_total, 'Belum Bayar', v_desc, v_discount, case when v_discount > 0 then v_voucher_code else '' end, v_user);
 
     insert into public.order_requests (client_key, invoice_code) values (v_key, v_code);
     delete from public.order_requests d where d.created_at < now() - interval '7 days';

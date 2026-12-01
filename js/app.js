@@ -6,7 +6,10 @@ let state = {
     openQnaIndex: -1,
     qnaCategories: [],
     qnaItems: [],
-    user: null,
+    user: null,                 // admin yang sedang login (null = bukan admin)
+    customer: null,             // akun customer yang sedang login
+    myInvoices: [],             // tagihan milik customer yang login
+    authMode: 'login',          // 'login' | 'register' di modal akun customer
     comingSoonMap: { KR: false, CH: false, JP: true, THAI: true },
     batches: [],
     invoices: [],
@@ -75,6 +78,46 @@ async function resolveAdmin(user) {
     return isAuthorizedAdmin(user) ? user : null;
 }
 
+// Satu sesi Supabase dipakai untuk dua peran: admin (state.user) dan customer (state.customer).
+// Admin tidak sekaligus jadi customer, supaya panel admin dan keranjang tidak bercampur.
+async function applyAuthSession(user) {
+    state.user = await resolveAdmin(user);
+    state.customer = (user && !state.user)
+        ? {
+            id: user.id,
+            email: user.email || '',
+            name: (user.user_metadata?.full_name || user.user_metadata?.name || (user.email || '').split('@')[0] || '').trim()
+        }
+        : null;
+
+    if (!state.customer) state.myInvoices = [];
+    renderAccountUI();
+}
+
+// Semua pesanan marketplace milik customer yang sedang login (RLS membatasi ke barisnya sendiri).
+async function fetchMyInvoices() {
+    if (!sb || !state.customer) return [];
+    try {
+        const { data, error } = await sb
+            .from('invoices')
+            .select('*')
+            .eq('user_id', state.customer.id)
+            .order('created_at', { ascending: false });
+        if (error) throw error;
+        return data || [];
+    } catch (err) {
+        console.warn('Gagal memuat pesanan customer:', err?.message || err);
+        return [];
+    }
+}
+
+function renderAccountUI() {
+    const label = document.getElementById('nav-account-label');
+    const nav = document.getElementById('nav-account');
+    if (label) label.textContent = state.customer ? 'Pesanan Saya' : 'Masuk';
+    if (nav) nav.classList.toggle('hidden', Boolean(state.user));
+}
+
 // og:image / og:url / canonical harus absolut supaya preview link di WhatsApp,
 // LINE, X, dan Facebook menampilkan gambar. Diisi dari SITE_URL di js/config.js.
 function applySiteMetadata() {
@@ -129,10 +172,10 @@ async function initApp() {
     await syncServerTime();
 
     const { data: { session } } = await sb.auth.getSession();
-    state.user = await resolveAdmin(session?.user);
+    await applyAuthSession(session?.user);
 
     sb.auth.onAuthStateChange(async (_event, session) => {
-        state.user = await resolveAdmin(session?.user);
+        await applyAuthSession(session?.user);
         await fetchAllData();
         renderAll();
     });
@@ -280,6 +323,10 @@ async function fetchAllData() {
         if (state.user) {
             state.invoices = await fetchAllInvoicesPaged();
             await fetchAdminExtras();
+        }
+
+        if (state.customer) {
+            state.myInvoices = await fetchMyInvoices();
         }
 
         if (state.activeCustomerInvoice) {
@@ -732,6 +779,8 @@ function switchPage(page, scrollTop = true) {
     document.getElementById('page-market').classList.toggle('hidden', page !== 'market');
     document.getElementById('page-dashboard').classList.toggle('hidden', page !== 'dashboard');
     document.getElementById('page-help').classList.toggle('hidden', page !== 'help');
+    const ordersPage = document.getElementById('page-orders');
+    if (ordersPage) ordersPage.classList.toggle('hidden', page !== 'orders');
 
     setActiveNavPill(page);
 
@@ -1138,6 +1187,8 @@ function renderAll() {
     renderMarketplace();
     renderQnaPills();
     renderDashboard();
+    renderAccountUI();
+    renderOrdersPage();
     lucide.createIcons();
 }
 
@@ -2640,6 +2691,174 @@ async function handleSavePaymentSettings(e) {
 }
 
 // ==================== ADMIN AUTH & BATCH CRUD ====================
+// ==================== AKUN CUSTOMER ====================
+function openCustomerAuth(mode = 'login') {
+    setCustomerAuthMode(mode);
+    const form = document.getElementById('customer-auth-form');
+    if (form) form.reset();
+    document.getElementById('customer-auth-error').classList.add('hidden');
+    openModal('customer-auth-modal');
+}
+
+function setCustomerAuthMode(mode) {
+    state.authMode = mode === 'register' ? 'register' : 'login';
+    const isRegister = state.authMode === 'register';
+
+    document.getElementById('customer-auth-title').textContent = isRegister ? 'Daftar Akun Customer' : 'Masuk Akun Customer';
+    document.getElementById('customer-auth-subtitle').textContent = isRegister
+        ? 'Gratis — pesananmu otomatis tersimpan'
+        : 'Pantau semua pesananmu di satu tempat';
+    document.getElementById('customer-name-wrap').classList.toggle('hidden', !isRegister);
+    document.getElementById('customer-name-input').required = isRegister;
+    document.getElementById('customer-auth-submit').textContent = isRegister ? 'Daftar Sekarang' : 'Masuk';
+    document.getElementById('customer-auth-error').classList.add('hidden');
+
+    const activeClass = 'flex-1 py-2 rounded-xl text-xs font-extrabold bg-white text-slate-800 shadow-sm transition';
+    const idleClass = 'flex-1 py-2 rounded-xl text-xs font-bold text-slate-500 hover:text-slate-700 transition';
+    document.getElementById('customer-tab-login').className = isRegister ? idleClass : activeClass;
+    document.getElementById('customer-tab-register').className = isRegister ? activeClass : idleClass;
+}
+
+function authErrorMessage(error) {
+    const msg = String(error?.message || '');
+    const code = String(error?.code || '');
+    if (code === 'invalid_credentials' || /invalid login credentials/i.test(msg)) return 'Email atau password salah.';
+    if (code === 'email_not_confirmed' || /not confirmed/i.test(msg)) return 'Email belum dikonfirmasi. Buka link konfirmasi di inbox/spam kamu dulu ya.';
+    if (code === 'user_already_exists' || /already registered|already been registered/i.test(msg)) return 'Email ini sudah terdaftar. Coba masuk saja.';
+    if (code === 'weak_password' || /password should be at least/i.test(msg)) return 'Password minimal 6 karakter.';
+    if (/rate limit|too many/i.test(msg)) return 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.';
+    return msg || 'Gagal memproses akun. Coba lagi ya.';
+}
+
+function showCustomerAuthError(message) {
+    const box = document.getElementById('customer-auth-error');
+    if (!box) return;
+    box.textContent = message;
+    box.classList.remove('hidden');
+}
+
+async function handleCustomerAuth(e) {
+    e.preventDefault();
+    if (!sb) return;
+
+    const isRegister = state.authMode === 'register';
+    const name = document.getElementById('customer-name-input').value.trim();
+    const email = document.getElementById('customer-email-input').value.trim();
+    const password = document.getElementById('customer-password-input').value;
+    const btn = document.getElementById('customer-auth-submit');
+
+    btn.disabled = true;
+    btn.textContent = isRegister ? 'Mendaftarkan...' : 'Memeriksa...';
+    document.getElementById('customer-auth-error').classList.add('hidden');
+
+    try {
+        if (isRegister) {
+            if (!name) throw new Error('Nama panggilan wajib diisi.');
+            if (password.length < 6) throw new Error('Password minimal 6 karakter.');
+
+            const { data, error } = await sb.auth.signUp({
+                email,
+                password,
+                options: { data: { full_name: name } }
+            });
+            if (error) throw error;
+
+            // Kalau Supabase meminta konfirmasi email, sesi belum dibuat.
+            if (!data?.session) {
+                closeModal('customer-auth-modal');
+                setCustomerAuthMode('login');
+                showToast('Akun dibuat! Cek inbox/spam untuk link konfirmasi, lalu masuk.');
+                return;
+            }
+        } else {
+            const { error } = await sb.auth.signInWithPassword({ email, password });
+            if (error) throw error;
+        }
+
+        closeModal('customer-auth-modal');
+        showToast(isRegister ? 'Akun berhasil dibuat. Selamat belanja! ✨' : 'Berhasil masuk. Selamat belanja! ✨');
+    } catch (err) {
+        showCustomerAuthError(err?.message && !err?.code ? err.message : authErrorMessage(err));
+    } finally {
+        btn.disabled = false;
+        btn.textContent = state.authMode === 'register' ? 'Daftar Sekarang' : 'Masuk';
+    }
+}
+
+async function logoutCustomer() {
+    if (!sb) return;
+    await sb.auth.signOut();
+    state.myInvoices = [];
+    showToast('Berhasil keluar dari akun customer.');
+    switchPage('home');
+}
+
+function handleAccountClick() {
+    if (state.customer) switchPage('orders');
+    else openCustomerAuth('login');
+}
+
+// ==================== PESANAN SAYA (CUSTOMER) ====================
+function renderOrdersPage() {
+    const guestEl = document.getElementById('orders-guest');
+    const accountEl = document.getElementById('orders-account');
+    const listEl = document.getElementById('orders-list');
+    const emptyEl = document.getElementById('orders-empty');
+    if (!guestEl || !accountEl || !listEl || !emptyEl) return;
+
+    const loggedIn = Boolean(state.customer);
+    guestEl.classList.toggle('hidden', loggedIn);
+    accountEl.classList.toggle('hidden', !loggedIn);
+
+    if (!loggedIn) {
+        listEl.innerHTML = '';
+        listEl.classList.add('hidden');
+        emptyEl.classList.add('hidden');
+        return;
+    }
+
+    document.getElementById('orders-name').textContent = state.customer.name || 'Kak';
+    document.getElementById('orders-email').textContent = state.customer.email || '';
+
+    const rows = state.myInvoices || [];
+    listEl.classList.toggle('hidden', rows.length === 0);
+    emptyEl.classList.toggle('hidden', rows.length > 0);
+
+    listEl.innerHTML = rows.map(inv => {
+        const calc = calculateInvoicePenalty(inv);
+        const created = inv.created_at ? new Date(inv.created_at) : null;
+
+        return `
+            <article class="clean-card rounded-3xl p-4 sm:p-5 space-y-3">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                        <p class="text-[11px] font-bold text-slate-400">${created ? formatDisplayDateTime(created) : '-'}</p>
+                        <p class="font-display font-black text-sm sm:text-base text-lilac-700 tracking-wider">${escapeHtml(inv.invoice_code)}</p>
+                    </div>
+                    <span class="shrink-0">${getInvoiceStatusBadgeHtml(inv.status)}</span>
+                </div>
+                <p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">${escapeHtml(inv.items_desc || '-')}</p>
+                <div class="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
+                    <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total</span>
+                    <span class="font-display font-black text-base text-slate-800">${formatRupiah(calc.totalAmount)}</span>
+                </div>
+                <button type="button" data-open-invoice="${escapeHtml(inv.invoice_code)}" class="w-full py-2.5 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white text-xs font-extrabold transition">Lihat &amp; Bayar</button>
+            </article>`;
+    }).join('');
+}
+
+function openMyInvoice(code) {
+    const invoice = state.myInvoices.find(row => row.invoice_code === code);
+    if (!invoice) return;
+
+    state.activeCustomerInvoice = invoice;
+    state.formInvoiceKey = null;   // isi form bukti bayar mengikuti tagihan yang dibuka
+    document.getElementById('invoice-not-found').classList.add('hidden');
+    switchPage('billing');
+    renderCustomerInvoiceResult();
+    document.getElementById('customer-invoice-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function openLoginModal() {
     document.getElementById('admin-password-input').value = '';
     document.getElementById('login-error').classList.add('hidden');
@@ -4020,6 +4239,12 @@ function getCartTotal() {
 function addToCart(productId, variantId = null) {
     if (state.user) return;
 
+    if (!state.customer) {
+        openCustomerAuth('login');
+        showToast('Masuk atau daftar akun dulu, ya.', 'error');
+        return;
+    }
+
     const product = state.products.find(p => p.id === productId);
     if (!product) return;
 
@@ -4087,14 +4312,20 @@ function renderCartBadge() {
     const badge = document.getElementById('market-cart-count');
     if (!badge) return;
     const count = state.cart.reduce((sum, item) => sum + item.qty, 0);
+    const visible = count > 0 && !state.user && Boolean(state.customer);
     badge.textContent = String(count);
-    badge.classList.toggle('hidden', count === 0 || Boolean(state.user));
-    badge.classList.toggle('flex', count > 0 && !state.user);
+    badge.classList.toggle('hidden', !visible);
+    badge.classList.toggle('flex', visible);
 }
 
 function openCartModal() {
     if (state.user) {
         showToast('Keranjang hanya untuk customer.', 'error');
+        return;
+    }
+    if (!state.customer) {
+        openCustomerAuth('login');
+        showToast('Masuk atau daftar akun dulu untuk memesan.', 'error');
         return;
     }
     pruneCart();
@@ -4145,6 +4376,11 @@ function renderCartModal() {
 }
 
 function startCartCheckout() {
+    if (!state.customer) {
+        openCustomerAuth('login');
+        showToast('Masuk atau daftar akun dulu untuk memesan.', 'error');
+        return;
+    }
     pruneCart();
 
     if (getCartRows().length === 0) {
@@ -4163,6 +4399,12 @@ function startCartCheckout() {
 // Menyesuaikan isi modal checkout untuk mode satuan (Beli) atau keranjang.
 function prepareCheckoutModal() {
     const isCart = state.checkoutMode === 'cart';
+
+    // Nama pemesan otomatis diisi dari nama akun customer (masih bisa diubah).
+    const nameInput = document.getElementById('checkout-name-input');
+    if (nameInput && !nameInput.value.trim() && state.customer) {
+        nameInput.value = state.customer.name || '';
+    }
 
     const singleEl = document.getElementById('checkout-single');
     const qtyWrapEl = document.getElementById('checkout-qty-wrap');
@@ -4188,6 +4430,12 @@ function prepareCheckoutModal() {
 function openCheckoutModal(productId, variantId = null) {
     const product = state.products.find(p => p.id === productId);
     if (!product) return;
+
+    if (!state.customer) {
+        openCustomerAuth('login');
+        showToast('Masuk atau daftar akun dulu untuk memesan.', 'error');
+        return;
+    }
 
     const variants = getProductVariants(productId);
     if (variants.length > 0 && !variantId) {
@@ -4443,6 +4691,12 @@ async function syncServerTime() {
 // Satu handler klik untuk tombol yang membawa data dari database lewat data-attribute,
 // sehingga tidak ada lagi nilai dari database yang disisipkan ke dalam atribut onclick.
 document.addEventListener('click', (e) => {
+    const myInvoiceBtn = e.target.closest('[data-open-invoice]');
+    if (myInvoiceBtn) {
+        openMyInvoice(myInvoiceBtn.dataset.openInvoice);
+        return;
+    }
+
     const variantRemove = e.target.closest('[data-variant-remove]');
     if (variantRemove) {
         variantRemove.parentElement?.remove();
