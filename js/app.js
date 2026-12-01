@@ -1666,6 +1666,14 @@ async function renderCustomerInvoiceResult() {
     document.getElementById('copy-amount-btn').onclick = () => copyText(String(calc.totalAmount), `Total nominal ${formattedTotalRp} disalin!`);
     document.getElementById('inv-res-status-badge').innerHTML = getInvoiceStatusBadgeHtml(inv.status);
 
+    // Kartu "Pembayaran": hanya opsi Bayar Lunas (tanpa DP).
+    document.getElementById('inv-option-lunas-amount').textContent = formattedTotalRp;
+    document.getElementById('inv-summary-subtotal').textContent = formatRupiah(calc.baseAmount);
+    document.getElementById('inv-summary-penalty').textContent = `+ ${formatRupiah(calc.penalty)}`;
+    document.getElementById('inv-summary-penalty-row').classList.toggle('hidden', !(calc.penalty > 0));
+    document.getElementById('inv-lunas-option').classList.toggle('hidden', isVerified);
+    document.getElementById('inv-paid-note').classList.toggle('hidden', !isVerified);
+
     const qrisImg = document.getElementById('qris-image-el');
     const qrisPlaceholder = document.getElementById('qris-placeholder');
     const qrisActions = document.getElementById('qris-actions');
