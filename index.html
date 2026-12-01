@@ -40,7 +40,7 @@
     <script src="js/config.js?v=6"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=14">
+    <link rel="stylesheet" href="css/tailwind.css?v=15">
     <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -1640,9 +1640,18 @@
                     <input type="text" id="qna-item-question-input" required maxlength="160" placeholder="Bagaimana cara memesan di Marketplace?" class="w-full px-3.5 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-bold text-slate-800">
                 </div>
                 <div>
-                    <label class="block text-xs font-bold text-slate-600 mb-1.5">Jawaban</label>
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <label class="block text-xs font-bold text-slate-600">Jawaban</label>
+                        <div class="flex items-center gap-1">
+                            <button type="button" data-qna-format="strong" title="Tebal" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-lilac-100 text-[11px] font-black text-slate-600 transition">B</button>
+                            <button type="button" data-qna-format="em" title="Miring" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-lilac-100 text-[11px] font-black italic text-slate-600 transition">I</button>
+                            <button type="button" data-qna-format="ul" title="Daftar berpoin" class="px-2 h-7 rounded-lg bg-slate-100 hover:bg-lilac-100 text-[10px] font-extrabold text-slate-600 transition">Daftar</button>
+                            <button type="button" data-qna-format="a" title="Tautan" class="px-2 h-7 rounded-lg bg-slate-100 hover:bg-lilac-100 text-[10px] font-extrabold text-slate-600 transition">Tautan</button>
+                            <button type="button" data-qna-format="br" title="Baris baru" class="px-2 h-7 rounded-lg bg-slate-100 hover:bg-lilac-100 text-[10px] font-extrabold text-slate-600 transition">Baris baru</button>
+                        </div>
+                    </div>
                     <textarea id="qna-item-answer-input" rows="6" maxlength="2000" required placeholder="Tulis jawaban lengkap. Boleh memakai <strong>tebal</strong>, <br> untuk baris baru, dan <a href=\"https://...\">tautan</a>." class="w-full px-3.5 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs font-medium text-slate-800"></textarea>
-                    <p class="text-[11px] text-slate-400 mt-1">Tag yang diizinkan: strong, b, em, i, br, code, ul, ol, li, a. Tag lain dibuang otomatis.</p>
+                    <p class="text-[11px] text-slate-400 mt-1">Blok teks dulu lalu tekan tombol format, atau tulis tag langsung (strong, b, em, i, br, code, ul, ol, li, a). Tag lain dibuang otomatis.</p>
                 </div>
                 <label class="flex items-center gap-2 text-xs font-bold text-slate-600">
                     <input type="checkbox" id="qna-item-published-input" checked class="w-4 h-4 accent-lilac-500">
@@ -2237,6 +2246,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=19" defer></script>
+    <script src="js/app.js?v=20" defer></script>
 </body>
 </html>

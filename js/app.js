@@ -779,6 +779,7 @@ function renderQnaManager() {
                     </div>
                     <p class="min-w-0 flex-1 text-xs font-extrabold text-slate-800 truncate">${escapeHtml(category.name)}</p>
                     <span class="text-[10px] font-bold text-slate-400 shrink-0">${items.length} pertanyaan</span>
+                    <button type="button" data-qna-cat-rename="${escapeHtml(category.id)}" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600 shrink-0">Ubah nama</button>
                     <button type="button" data-delete-type="qna_category" data-delete-id="${escapeHtml(category.id)}" data-delete-label="kategori ${escapeHtml(category.name)} beserta pertanyaannya" class="px-2 py-1 rounded-lg bg-rose-50 text-[10px] font-extrabold text-rose-600 shrink-0">Hapus</button>
                 </div>
                 <div class="space-y-1.5">${itemRows}</div>
@@ -812,6 +813,70 @@ async function addQnaCategory() {
     renderQnaPills();
     renderQnaSection();
     showToast('Kategori ditambahkan.');
+}
+
+async function renameQnaCategory(categoryId) {
+    if (!state.user || !sb) return;
+
+    const category = getQnaCategoryList().find(row => row.id === categoryId);
+    if (!category) return;
+
+    const nextName = (prompt('Nama kategori baru:', category.name) || '').trim();
+    if (!nextName || nextName === category.name) return;
+
+    const { error } = await sb.from('qna_categories').update({ name: nextName }).eq('id', category.id);
+
+    if (error) {
+        showToast(error.message?.toLowerCase().includes('duplicate') ? 'Nama kategori itu sudah dipakai.' : 'Gagal mengganti nama kategori.', 'error');
+        return;
+    }
+
+    await fetchAllData();
+    renderQnaManager();
+    renderQnaPills();
+    renderQnaSection();
+    showToast('Nama kategori diperbarui.');
+}
+
+// Menyisipkan tag format ke posisi kursor/teks yang diblok di kolom jawaban.
+function qnaWrapSelection(before, after, placeholder) {
+    const input = document.getElementById('qna-item-answer-input');
+    if (!input) return;
+
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    const selected = input.value.slice(start, end) || placeholder || '';
+
+    input.setRangeText(before + selected + after, start, end, 'end');
+    input.focus();
+    input.setSelectionRange(start + before.length, start + before.length + selected.length);
+}
+
+function qnaInsertList() {
+    const input = document.getElementById('qna-item-answer-input');
+    if (!input) return;
+
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    const selected = input.value.slice(start, end).trim();
+    const lines = (selected || 'Poin pertama\nPoin kedua')
+        .split('\n')
+        .map(line => line.trim())
+        .filter(Boolean);
+
+    const html = `<ul>${lines.map(line => `<li>${line}</li>`).join('')}</ul>`;
+
+    input.setRangeText(html, start, end, 'end');
+    input.focus();
+    input.setSelectionRange(start + html.length, start + html.length);
+}
+
+function handleQnaFormat(tag) {
+    if (tag === 'strong') return qnaWrapSelection('<strong>', '</strong>', 'teks tebal');
+    if (tag === 'em') return qnaWrapSelection('<em>', '</em>', 'teks miring');
+    if (tag === 'br') return qnaWrapSelection('<br>', '', '');
+    if (tag === 'a') return qnaWrapSelection('<a href="https://">', '</a>', 'teks tautan');
+    if (tag === 'ul') return qnaInsertList();
 }
 
 function openQnaItemEditor(itemId) {
@@ -4162,6 +4227,18 @@ document.addEventListener('click', (e) => {
     const qnaItemEdit = e.target.closest('[data-qna-item-edit]');
     if (qnaItemEdit) {
         openQnaItemEditor(qnaItemEdit.dataset.qnaItemEdit);
+        return;
+    }
+
+    const qnaCatRename = e.target.closest('[data-qna-cat-rename]');
+    if (qnaCatRename) {
+        renameQnaCategory(qnaCatRename.dataset.qnaCatRename);
+        return;
+    }
+
+    const qnaFormat = e.target.closest('[data-qna-format]');
+    if (qnaFormat) {
+        handleQnaFormat(qnaFormat.dataset.qnaFormat);
         return;
     }
 
