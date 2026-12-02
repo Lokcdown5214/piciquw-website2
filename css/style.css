@@ -35,6 +35,66 @@ body {
 .animate-float { animation: floatSlow 5s ease-in-out infinite; }
 .animate-float-reverse { animation: floatReverse 6s ease-in-out infinite; }
 
+/* ==================== EFEK RINGAN (CSS saja) ====================
+   Hanya opacity & transform supaya tetap lancar di HP, tanpa JavaScript,
+   tanpa filter blur, dan tanpa efek yang memicu hitung ulang layout. */
+@keyframes pageEnter {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes bannerEnter {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* Tiap halaman muncul pelan saat dibuka lewat menu */
+main > section:not(.hidden) {
+    animation: pageEnter 0.28s ease-out both;
+}
+
+/* Banner pengumuman turun pelan saat aktif */
+#site-announcement:not(.hidden) {
+    animation: bannerEnter 0.3s ease-out both;
+}
+
+/* Tombol terasa "ditekan" sedikit saat disentuh */
+button:not(:disabled):active {
+    transform: scale(0.98);
+}
+
+/* Gambar banner membesar sangat sedikit saat diarahkan kursor */
+#site-announcement img {
+    transition: transform 0.6s ease;
+}
+
+#site-announcement:hover img {
+    transform: scale(1.015);
+}
+
+/* Hormati pengaturan "kurangi gerakan" di perangkat pengguna */
+@media (prefers-reduced-motion: reduce) {
+    main > section:not(.hidden),
+    #site-announcement:not(.hidden) {
+        animation: none;
+    }
+
+    #site-announcement img,
+    #site-announcement:hover img {
+        transition: none;
+        transform: none;
+    }
+
+    button:not(:disabled):active {
+        transform: none;
+    }
+
+    .animate-float,
+    .animate-float-reverse {
+        animation: none;
+    }
+}
+
 /* ===== Logo & watermark ===== */
 /* Selama gambar logo sedang dicoba ulang, sembunyikan ikon "gambar rusak" bawaan browser */
 img[data-logo-state] { visibility: hidden; }
