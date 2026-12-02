@@ -1720,11 +1720,15 @@ $$;
 --     Bukti baru dikirim sebagai path di bucket privat piciquw-proofs (proofs/<file>.jpg).
 --     URL publik lama (bucket piciquw-uploads) masih diterima untuk kompatibilitas.
 --     p_paid_at DIABAIKAN: waktu bayar diisi jam database (paid_at_server), bukan jam HP.
+-- Versi lama (tanpa sidik jari) dihapus supaya hanya ada satu jalur unggah bukti.
+drop function if exists public.submit_customer_payment_proof(text, text, text, text);
+
 create or replace function public.submit_customer_payment_proof(
     p_code        text,
     p_proof_url   text,
     p_proof_note  text,
-    p_paid_at     text
+    p_paid_at     text,
+    p_hash        text default null   -- SHA-256 file bukti (opsional, untuk deteksi bukti ganda)
 )
 returns void
 language plpgsql
@@ -1735,9 +1739,16 @@ declare
     v_code text := upper(btrim(coalesce(p_code, '')));
     v_path text;
     v_url  text;
+    v_hash text := lower(btrim(coalesce(p_hash, '')));
     v_uploads integer;
 begin
     perform public.check_lookup_throttle();
+
+    -- Sidik jari bukti hanya boleh diisi lewat fungsi ini, bersamaan dengan unggahan
+    -- buktinya. Dengan begitu orang yang hanya tahu kode tagihan tidak bisa mengubahnya.
+    if v_hash <> '' and v_hash !~ '^[a-f0-9]{64}$' then
+        raise exception 'Sidik jari bukti bayar tidak valid.' using errcode = 'P0001';
+    end if;
 
     -- Maks 3 kali unggah bukti per tagihan per 24 jam.
     select count(*) into v_uploads
@@ -1765,6 +1776,7 @@ begin
            proof_url  = v_url,
            proof_note = left(btrim(coalesce(p_proof_note, '')), 300),
            paid_at_server = now(),                 -- jam server, bukan jam HP customer
+           proof_hash = case when v_hash <> '' then v_hash else i.proof_hash end,
            status     = 'Menunggu Verifikasi'
      where upper(btrim(i.invoice_code)) = v_code
        and i.status <> 'Lunas';
@@ -1796,7 +1808,7 @@ revoke all on function public.request_client_key()                              
 revoke all on function public.check_lookup_throttle()                               from public, anon, authenticated;
 revoke all on function public.get_customer_invoice(text)                            from public;
 revoke all on function public.set_customer_delivery_option(text, text)              from public;
-revoke all on function public.submit_customer_payment_proof(text, text, text, text) from public;
+revoke all on function public.submit_customer_payment_proof(text, text, text, text, text) from public;
 revoke all on function public.server_now()                                          from public;
 
 grant execute on function public.register_proof_upload(text)                         to anon, authenticated;
@@ -1804,7 +1816,7 @@ grant execute on function public.can_delete_proof(text)                         
 grant execute on function public.create_marketplace_order(jsonb, text, text, text)    to anon, authenticated;
 grant execute on function public.get_customer_invoice(text)                            to anon, authenticated;
 grant execute on function public.set_customer_delivery_option(text, text)              to anon, authenticated;
-grant execute on function public.submit_customer_payment_proof(text, text, text, text) to anon, authenticated;
+grant execute on function public.submit_customer_payment_proof(text, text, text, text, text) to anon, authenticated;
 grant execute on function public.server_now()                                          to anon, authenticated;
 
 
@@ -2081,6 +2093,55 @@ on conflict (id) do update
         file_size_limit = 5242880,
         allowed_mime_types = array['image/jpeg'];
 
+-- 8c-3. Batas unggah foto ulasan: maksimal 10 foto per akun per 24 jam, supaya
+--        kuota storage tidak bisa diisi dari satu akun. Admin tidak dibatasi.
+create table if not exists public.review_uploads (
+    id          bigserial primary key,
+    user_id     uuid not null references auth.users (id) on delete cascade,
+    object_name text not null default '',
+    created_at  timestamptz not null default now()
+);
+alter table public.review_uploads enable row level security;
+revoke all on public.review_uploads from anon, authenticated;
+
+create or replace function public.register_review_upload(p_name text)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_uid   uuid := auth.uid();
+    v_count integer;
+begin
+    if v_uid is null then
+        raise exception 'Masuk dulu ke akun untuk mengunggah foto ulasan.' using errcode = 'P0001';
+    end if;
+
+    if not public.is_admin() then
+        select count(*) into v_count
+          from public.review_uploads u
+         where u.user_id = v_uid
+           and u.created_at > now() - interval '1 day';
+
+        if v_count >= 10 then
+            raise exception 'Batas 10 foto ulasan per hari sudah tercapai. Coba lagi besok ya.'
+                using errcode = 'P0001';
+        end if;
+    end if;
+
+    insert into public.review_uploads (user_id, object_name)
+    values (v_uid, left(coalesce(p_name, ''), 200));
+
+    -- Bersihkan catatan lama supaya tabel tetap kecil.
+    delete from public.review_uploads d where d.created_at < now() - interval '30 days';
+    return true;
+end;
+$$;
+
+revoke all on function public.register_review_upload(text) from public, anon;
+grant execute on function public.register_review_upload(text) to authenticated;
+
 drop policy if exists "piciquw_ulasan_unggah" on storage.objects;
 create policy "piciquw_ulasan_unggah" on storage.objects
     for insert to authenticated
@@ -2088,6 +2149,7 @@ create policy "piciquw_ulasan_unggah" on storage.objects
         bucket_id = 'piciquw-reviews'
         and (storage.foldername(name))[1] = 'reviews'
         and name ~* '\.jpg$'
+        and (select public.register_review_upload(name))
     );
 
 drop policy if exists "piciquw_ulasan_baca" on storage.objects;
@@ -2198,8 +2260,9 @@ begin
 end;
 $$;
 
-revoke all on function public.set_invoice_proof_hash(text, text) from public;
-grant execute on function public.set_invoice_proof_hash(text, text) to anon, authenticated;
+-- Sidik jari bukti sekarang diisi lewat submit_customer_payment_proof(p_hash),
+-- jadi fungsi lama ini ditutup untuk semua pengunjung (tidak dipakai lagi).
+revoke all on function public.set_invoice_proof_hash(text, text) from public, anon, authenticated;
 
 -- 8f. Statistik voucher: berapa kali benar-benar dipakai (tagihan Lunas) dan total potongannya.
 create or replace function public.voucher_stats()

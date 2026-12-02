@@ -4,7 +4,8 @@ const SUPABASE_ANON_KEY = "sb_publishable_K4zkLYLPzIrilJbc0UjqUg_s02vKbvG";
 const STORAGE_BUCKET = "piciquw-uploads";
 // Bukti bayar disimpan di bucket privat (tidak ada URL publik permanen).
 const PROOF_BUCKET = "piciquw-proofs";
-const ADMIN_EMAIL = "jcehyungf@gmail.com";
+// Daftar admin (email) sengaja TIDAK ditulis di sini. Datanya ada di tabel
+// `admins` di database dan dibaca lewat RLS, supaya tidak terekspos di file publik.
 
 // Domain publik situs, TANPA garis miring di akhir. Dipakai untuk og:image absolut
 // (preview link di WhatsApp/LINE) dan untuk membuat sitemap.xml.

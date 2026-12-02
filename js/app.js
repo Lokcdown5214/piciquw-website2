@@ -78,24 +78,20 @@ function normalizeSupabaseUrl(raw) {
     try { return new URL(String(raw).trim()).origin; } catch (_) { return raw; }
 }
 
+// Daftar admin hanya dibaca dari tabel `admins` di database, bukan dari kode
+// website, supaya email admin tidak ikut terekspos di file publik.
 function isAuthorizedAdmin(user) {
     if (!user || !user.email) return false;
-
-    const email = user.email.toLowerCase();
-    return email === ADMIN_EMAIL.toLowerCase() || state.adminEmails.includes(email);
+    return state.adminEmails.includes(String(user.email).toLowerCase());
 }
 
-// Admin utama selalu diizinkan; admin tambahan dicek ke tabel admins (RLS hanya
-// memperbolehkan membaca baris sendiri).
+// Admin dicek ke tabel admins. Untuk yang bukan admin, RLS hanya mengizinkan
+// membaca baris miliknya sendiri, jadi daftar admin tidak bisa diintip.
 async function resolveAdmin(user) {
     if (!user || !user.email) return null;
-
-    const email = user.email.toLowerCase();
-    if (email === ADMIN_EMAIL.toLowerCase()) return user;
-
     if (!sb) return null;
 
-    const { data, error } = await sb.from('admins').select('email');
+    const { data, error } = await sb.from('admins').select('email').order('created_at', { ascending: true });
     if (error) console.warn('Gagal memeriksa daftar admin:', error.message);
 
     state.adminEmails = (data || []).map(row => (row.email || '').toLowerCase());
@@ -281,7 +277,7 @@ async function fetchAdminExtras() {
     const [vouchersRes, restockRes, adminsRes, auditRes, profilesRes] = await Promise.all([
         sb.from('vouchers').select('*').order('created_at', { ascending: false }),
         sb.from('restock_requests').select('*, products(name)').order('created_at', { ascending: false }).limit(50),
-        sb.from('admins').select('email'),
+        sb.from('admins').select('email').order('created_at', { ascending: true }),
         sb.from('audit_log').select('*').order('created_at', { ascending: false }).limit(100),
         sb.from('profiles').select('*').order('created_at', { ascending: false }).limit(200)
     ]);
@@ -1283,8 +1279,8 @@ function renderDashboard() {
     // Daftar admin
     const adminEl = document.getElementById('dash-admin-list');
     if (adminEl) {
-        const emails = state.adminEmails.length > 0 ? state.adminEmails : [ADMIN_EMAIL.toLowerCase()];
-        const primary = ADMIN_EMAIL.toLowerCase();
+        const emails = state.adminEmails;
+        const primary = emails[0] || '';
 
         adminEl.innerHTML = emails.map(email => `
             <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50">
@@ -2052,18 +2048,13 @@ async function handleUploadPaymentProof(e) {
             p_proof_note: senderNote,
             // Waktu bayar sekarang diisi jam server (kolom paid_at_server);
             // parameter ini dipertahankan hanya agar tanda tangan fungsi tidak berubah.
-            p_paid_at: null
+            p_paid_at: null,
+            // Sidik jari dikirim bersama buktinya, jadi tidak bisa diubah orang lain
+            // yang hanya tahu kode tagihan.
+            p_hash: proofHash || null
         });
 
         if (rpcErr) throw rpcErr;
-
-        if (proofHash) {
-            const { error: hashErr } = await sb.rpc('set_invoice_proof_hash', {
-                p_code: inv.invoice_code,
-                p_hash: proofHash
-            });
-            if (hashErr) console.warn('Gagal menyimpan sidik jari bukti:', hashErr.message);
-        }
 
         // Hapus file bukti lama: best effort, kegagalan tidak boleh menggagalkan proses.
         if (previousProofPath && previousProofPath !== filePath) {
@@ -2412,7 +2403,8 @@ async function addAdminEmail() {
 async function removeAdminEmail(email) {
     if (!state.user || !sb) return;
 
-    if (String(email).toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+    const primary = state.adminEmails[0] || '';
+    if (primary && String(email).toLowerCase() === primary) {
         showToast('Admin utama tidak bisa dihapus.', 'error');
         return;
     }
@@ -3739,8 +3731,11 @@ async function handleAdminLogin(e) {
     btn.disabled = false;
     btn.textContent = 'Masuk ke Admin Mode';
 
-    if (error || !isAuthorizedAdmin(data?.user)) {
-        if (data?.user && !isAuthorizedAdmin(data.user)) {
+    // Cek keanggotaan admin langsung dari database (tabel admins).
+    const adminUser = (!error && data?.user) ? await resolveAdmin(data.user) : null;
+
+    if (error || !adminUser) {
+        if (data?.user && !adminUser) {
             await sb.auth.signOut();
         }
         errBox.textContent = (!error || error.message === 'Invalid login credentials')
@@ -5901,7 +5896,14 @@ async function uploadReviewPhoto(file) {
         .from(REVIEW_BUCKET)
         .upload(path, blob, { contentType: 'image/jpeg', upsert: false });
 
-    if (error) throw error;
+    if (error) {
+        // Batas 10 foto/hari dijaga di database (fungsi register_review_upload).
+        const raw = error.message || '';
+        if (/row-level security|policy|permission|Batas 10/i.test(raw)) {
+            throw new Error('Foto ulasan gagal diunggah: batas 10 foto per hari sudah tercapai, atau sesi kamu kedaluwarsa. Coba lagi besok atau simpan ulasan tanpa foto.');
+        }
+        throw error;
+    }
 
     const { data } = sb.storage.from(REVIEW_BUCKET).getPublicUrl(path);
     return data?.publicUrl || null;
