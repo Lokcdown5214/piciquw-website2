@@ -2664,6 +2664,16 @@
                     <textarea id="review-comment-input" rows="4" maxlength="600" required placeholder="Barangnya sesuai, packing rapi, admin fast respon..." class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-medium text-slate-800 resize-none"></textarea>
                 </div>
 
+                <div>
+                    <label for="review-photo-input" class="block text-xs font-bold text-slate-600 mb-1.5">Foto Barang / Paket (opsional)</label>
+                    <input type="file" id="review-photo-input" accept="image/jpeg,image/png,image/webp" onchange="previewReviewPhoto(event)" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-orange-100 file:text-orange-700 hover:file:bg-orange-200 cursor-pointer">
+                    <p class="text-[10px] text-slate-400 mt-1">Dikompres otomatis jadi JPG. Foto bisa dihapus dari input sebelum mengirim.</p>
+                    <div id="review-photo-preview-box" class="hidden mt-2 flex items-center gap-2">
+                        <img id="review-photo-preview" alt="Pratinjau foto testimoni" class="w-20 h-20 rounded-xl object-cover border border-slate-200">
+                        <button type="button" onclick="clearReviewPhoto()" class="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 text-[11px] font-extrabold">Hapus foto</button>
+                    </div>
+                </div>
+
                 <label id="review-publish-row" class="hidden items-start gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200">
                     <input type="checkbox" id="review-publish-input" checked class="w-4 h-4 accent-orange-500 mt-0.5">
                     <span class="text-xs font-bold text-slate-600">Tampilkan di beranda (hilangkan centang untuk menyimpan sebagai draf)</span>
@@ -2697,6 +2707,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=31" defer></script>
+    <script src="js/app.js?v=32" defer></script>
 </body>
 </html>

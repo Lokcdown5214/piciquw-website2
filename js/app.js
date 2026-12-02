@@ -30,6 +30,7 @@ let state = {
     formInvoiceKey: null,
     serverOffsetMs: 0,
     selectedProofFile: null,
+    reviewPhotoFile: null,
     checkoutProductId: null,
     checkoutMode: 'single',
     cart: loadCart(),
@@ -61,6 +62,9 @@ let countdownInterval = null;
 
 // QRIS hanya ditampilkan untuk tagihan sampai nominal ini. Di atasnya customer wajib transfer bank.
 const QRIS_MAX_AMOUNT = 200000;
+
+// Bucket publik khusus foto testimoni (terpisah dari bucket bukti bayar yang privat).
+const REVIEW_BUCKET = 'piciquw-reviews';
 
 // Kalau yang ditempel di config.js adalah alamat REST ("https://xxxx.supabase.co/rest/v1/"),
 // ambil bagian utamanya saja ("https://xxxx.supabase.co") supaya login, storage, dan realtime tidak 404.
@@ -5555,6 +5559,7 @@ function renderTestimonials() {
                         <span class="text-sm">${reviewStarsHtml(r.rating)}</span>
                         <span class="text-[10px] text-slate-400 font-semibold shrink-0">${escapeHtml(formatTimestampOrRaw(r.created_at, ''))}</span>
                     </div>
+                    ${r.photo_url ? `<button type="button" onclick="openImageLightbox('${escapeHtml(r.photo_url)}', 'Foto testimoni — ${escapeHtml(r.reviewer_name || 'Pembeli')}')" class="block w-full"><img src="${escapeHtml(r.photo_url)}" alt="Foto testimoni ${escapeHtml(r.reviewer_name || 'pembeli')}" loading="lazy" class="w-full h-28 object-cover rounded-xl border border-slate-200"></button>` : ''}
                     <p class="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line flex-1">“${escapeHtml(r.comment)}”</p>
                     <div class="pt-1.5 border-t border-slate-200/70 flex items-center justify-between gap-2">
                         <span class="text-[11px] font-extrabold text-slate-700 truncate">${escapeHtml(r.reviewer_name || 'Pembeli PICIQUW')}</span>
@@ -5574,7 +5579,7 @@ function renderTestimonials() {
                     <div class="min-w-0 flex-1">
                         <p class="text-xs font-extrabold text-slate-800 truncate">${escapeHtml(r.reviewer_name || 'Pembeli')} <span class="text-[10px] font-bold text-slate-400">${reviewStarsHtml(r.rating)}</span></p>
                         <p class="text-[11px] text-slate-500 leading-snug line-clamp-2">${escapeHtml(r.comment)}</p>
-                        <p class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(r.source === 'admin' ? 'Ditambah admin' : 'Ulasan customer')}${r.is_published === false ? ' • draf' : ''}${r.invoice_code ? ' • ' + escapeHtml(r.invoice_code) : ''}</p>
+                        <p class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(r.source === 'admin' ? 'Ditambah admin' : 'Ulasan customer')}${r.is_published === false ? ' • draf' : ''}${r.invoice_code ? ' • ' + escapeHtml(r.invoice_code) : ''}${r.photo_url ? ' • <span class="text-tosca-600 font-bold">📷 ada foto</span>' : ''}</p>
                     </div>
                     <div class="flex flex-col gap-1 shrink-0">
                         <button type="button" onclick="toggleReviewPublished('${escapeHtml(r.id)}', ${r.is_published === false})" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600">${r.is_published === false ? 'Terbitkan' : 'Sembunyikan'}</button>
@@ -5616,8 +5621,56 @@ function openReviewModal(mode = 'customer', code = '') {
     const publishInput = document.getElementById('review-publish-input');
     if (publishInput) publishInput.checked = true;
 
+    state.reviewPhotoFile = null;
+    const photoInput = document.getElementById('review-photo-input');
+    if (photoInput) photoInput.value = '';
+    document.getElementById('review-photo-preview-box')?.classList.add('hidden');
+
     openModal('review-modal');
     lucide.createIcons();
+}
+
+function previewReviewPhoto(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    state.reviewPhotoFile = file;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+        const img = document.getElementById('review-photo-preview');
+        if (img) img.src = event.target.result;
+        document.getElementById('review-photo-preview-box')?.classList.remove('hidden');
+    };
+    reader.readAsDataURL(file);
+}
+
+function clearReviewPhoto() {
+    state.reviewPhotoFile = null;
+    const input = document.getElementById('review-photo-input');
+    if (input) input.value = '';
+    document.getElementById('review-photo-preview-box')?.classList.add('hidden');
+    document.getElementById('review-photo-preview')?.removeAttribute('src');
+}
+
+// Unggah foto testimoni ke bucket publik piciquw-reviews, lalu kembalikan URL publiknya.
+async function uploadReviewPhoto(file) {
+    if (!sb) throw new Error('Supabase belum siap. Muat ulang halaman lalu coba lagi.');
+
+    const ownerId = state.customer?.id || state.user?.id;
+    if (!ownerId) throw new Error('Masuk dulu ke akun untuk mengunggah foto.');
+
+    const blob = await compressImageToBlob(file, 1200, 0.82);
+    const random = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
+    const path = `reviews/${ownerId}-${Date.now()}-${random}.jpg`;
+
+    const { error } = await sb.storage
+        .from(REVIEW_BUCKET)
+        .upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+
+    if (error) throw error;
+
+    const { data } = sb.storage.from(REVIEW_BUCKET).getPublicUrl(path);
+    return data?.publicUrl || null;
 }
 
 async function refreshReviews() {
@@ -5650,6 +5703,14 @@ async function handleSaveReview(e) {
     btn.textContent = 'Menyimpan...';
 
     try {
+        // Foto diunggah dulu; kalau gagal, ulasan tidak jadi dikirim setengah jalan.
+        let photoUrl = null;
+        if (state.reviewPhotoFile) {
+            btn.textContent = 'Mengunggah foto...';
+            photoUrl = await uploadReviewPhoto(state.reviewPhotoFile);
+            btn.textContent = 'Menyimpan...';
+        }
+
         if (mode === 'admin') {
             if (!state.user) throw new Error('Masuk sebagai admin dulu.');
             const name = document.getElementById('review-name-input').value.trim();
@@ -5661,6 +5722,7 @@ async function handleSaveReview(e) {
                 reviewer_name: name.slice(0, 60),
                 rating,
                 comment: comment.slice(0, 600),
+                photo_url: photoUrl,
                 is_published: document.getElementById('review-publish-input').checked,
                 source: 'admin'
             });
@@ -5674,13 +5736,14 @@ async function handleSaveReview(e) {
                 p_code: code,
                 p_rating: rating,
                 p_comment: comment,
-                p_photo_url: null
+                p_photo_url: photoUrl
             });
             if (error) throw error;
             showToast('Ulasan terkirim. Terima kasih! ✨');
         }
 
         closeModal('review-modal');
+        clearReviewPhoto();
         await refreshReviews();
     } catch (err) {
         showToast(err?.message || 'Gagal menyimpan testimoni.', 'error');

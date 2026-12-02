@@ -2014,6 +2014,34 @@ create policy "reviews_admin_semua" on public.reviews
 grant select on public.reviews to anon, authenticated;
 grant insert, update, delete on public.reviews to authenticated;   -- dibatasi policy admin
 
+-- 8c-2. Bucket foto testimoni (publik, hanya gambar JPG hasil kompresi website).
+--       Terpisah dari bucket bukti bayar supaya foto ulasan boleh tampil di beranda.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('piciquw-reviews', 'piciquw-reviews', true, 5242880, array['image/jpeg'])
+on conflict (id) do update
+    set public = true,
+        file_size_limit = 5242880,
+        allowed_mime_types = array['image/jpeg'];
+
+drop policy if exists "piciquw_ulasan_unggah" on storage.objects;
+create policy "piciquw_ulasan_unggah" on storage.objects
+    for insert to authenticated
+    with check (
+        bucket_id = 'piciquw-reviews'
+        and (storage.foldername(name))[1] = 'reviews'
+        and name ~* '\.jpg$'
+    );
+
+drop policy if exists "piciquw_ulasan_baca" on storage.objects;
+create policy "piciquw_ulasan_baca" on storage.objects
+    for select to anon, authenticated
+    using (bucket_id = 'piciquw-reviews');
+
+drop policy if exists "piciquw_ulasan_hapus" on storage.objects;
+create policy "piciquw_ulasan_hapus" on storage.objects
+    for delete to authenticated
+    using (bucket_id = 'piciquw-reviews' and ((select public.is_admin()) or owner = auth.uid()));
+
 -- 8d. Customer mengirim ulasan untuk pesanannya sendiri (harus sudah Lunas).
 create or replace function public.submit_review(
     p_code      text,
@@ -2032,7 +2060,13 @@ declare
     v_inv   public.invoices;
     v_name  text;
     v_pid   uuid;
+    v_photo text := btrim(coalesce(p_photo_url, ''));
 begin
+    -- Foto hanya diterima kalau benar-benar file di bucket testimoni.
+    if v_photo <> '' and v_photo !~ '^https://[^[:space:]]+/storage/v1/object/public/piciquw-reviews/reviews/[A-Za-z0-9._-]{1,140}\.jpg$' then
+        v_photo := '';
+    end if;
+
     if v_uid is null then
         raise exception 'Masuk ke akun customer dulu untuk mengirim ulasan.' using errcode = 'P0001';
     end if;
@@ -2074,7 +2108,7 @@ begin
     values (v_pid, v_code, v_uid, left(v_name, 60),
             greatest(1, least(5, coalesce(p_rating, 5))),
             left(btrim(coalesce(p_comment, '')), 600),
-            nullif(btrim(coalesce(p_photo_url, '')), ''),
+            nullif(v_photo, ''),
             true, 'customer');
 end;
 $$;
