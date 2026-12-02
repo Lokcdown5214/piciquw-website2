@@ -1676,10 +1676,15 @@
                 <div>
                     <div class="flex items-center justify-between gap-2 mb-1.5">
                         <label for="customer-password-input" class="block text-xs font-bold text-slate-600">Password</label>
-                        <button type="button" onclick="handleForgotPassword()" class="text-[11px] font-extrabold text-orange-600 hover:text-orange-700">Lupa password?</button>
+                        <button type="button" id="customer-forgot-btn" onclick="handleForgotPassword()" class="text-[11px] font-extrabold text-orange-600 hover:text-orange-700">Lupa password?</button>
                     </div>
                     <input type="password" id="customer-password-input" required minlength="6" autocomplete="current-password" placeholder="••••••••" class="w-full px-4 py-3 rounded-2xl bg-orange-50/60 border-2 border-orange-200 focus:border-orange-500 outline-none text-sm font-bold text-slate-800">
                     <p class="text-[11px] text-slate-400 mt-1">Minimal 6 karakter.</p>
+                </div>
+                <div id="customer-password-confirm-wrap" class="hidden">
+                    <label for="customer-password-confirm-input" class="block text-xs font-bold text-slate-600 mb-1.5">Ulangi Password</label>
+                    <input type="password" id="customer-password-confirm-input" minlength="6" autocomplete="new-password" placeholder="••••••••" class="w-full px-4 py-3 rounded-2xl bg-orange-50/60 border-2 border-orange-200 focus:border-orange-500 outline-none text-sm font-bold text-slate-800">
+                    <p class="text-[11px] text-slate-400 mt-1">Harus sama dengan password di atas.</p>
                 </div>
                 <div id="customer-auth-error" class="hidden text-xs text-rose-600 font-bold text-center bg-rose-50 py-2.5 px-3 rounded-xl border border-rose-200"></div>
                 <button type="submit" id="customer-auth-submit" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white font-extrabold text-sm shadow-lg shadow-orange-200 transition">Masuk</button>
@@ -2929,6 +2934,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=50" defer></script>
+    <script src="js/app.js?v=51" defer></script>
 </body>
 </html>

@@ -3633,6 +3633,11 @@ function setCustomerAuthMode(mode) {
     document.getElementById('customer-line-wrap').classList.toggle('hidden', !isRegister);
     // Nama panggilan boleh kosong asalkan ID LINE diisi (dicek saat submit).
     document.getElementById('customer-name-input').required = false;
+
+    // Saat daftar, password diisi dua kali dan tautan lupa password disembunyikan.
+    document.getElementById('customer-password-confirm-wrap').classList.toggle('hidden', !isRegister);
+    document.getElementById('customer-forgot-btn').classList.toggle('hidden', isRegister);
+    document.getElementById('customer-password-input').setAttribute('autocomplete', isRegister ? 'new-password' : 'current-password');
     document.getElementById('customer-auth-submit').textContent = isRegister ? 'Daftar Sekarang' : 'Masuk';
     document.getElementById('customer-auth-error').classList.add('hidden');
 
@@ -3669,6 +3674,7 @@ async function handleCustomerAuth(e) {
     const lineId = (document.getElementById('customer-line-input')?.value || '').trim();
     const email = document.getElementById('customer-email-input').value.trim();
     const password = document.getElementById('customer-password-input').value;
+    const passwordConfirm = document.getElementById('customer-password-confirm-input').value;
     const btn = document.getElementById('customer-auth-submit');
 
     btn.disabled = true;
@@ -3684,6 +3690,7 @@ async function handleCustomerAuth(e) {
             const nickname = name || lineId.replace(/^@+/, '').trim();
             if (!nickname) throw new Error('Isi nama panggilan atau ID LINE dulu ya.');
             if (password.length < 6) throw new Error('Password minimal 6 karakter.');
+            if (password !== passwordConfirm) throw new Error('Password dan ulangi password tidak sama.');
 
             const { data, error } = await sb.auth.signUp({
                 email,
