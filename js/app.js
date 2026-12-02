@@ -46,6 +46,7 @@ let state = {
     vouchers: [],
     voucherStats: {},
     reviews: [],              // testimoni/ulasan produk (customer & manual admin)
+    invoiceCustomerCleared: false,   // admin menekan "Lepas" pada tautan akun tagihan
     restockRequests: [],
     // Sengaja kosong: kalau data payment_settings gagal dimuat, customer tidak boleh
     // melihat nomor rekening karangan. UI menampilkan pesan "hubungi admin" saja.
@@ -2690,11 +2691,25 @@ function toLocalDatetimeInputValue(dateObj) {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-// Daftar akun customer untuk datalist "Hubungkan ke Akun Customer".
-function getCustomerProfileByEmail(email) {
-    const key = String(email || '').trim().toLowerCase();
+// Pencarian akun customer: cocokkan email atau nama panggilan (full_name).
+function findCustomerProfile(query) {
+    const key = String(query || '').trim().toLowerCase();
     if (!key) return null;
-    return (state.profiles || []).find(p => (p.email || '').toLowerCase() === key) || null;
+
+    const profiles = state.profiles || [];
+    return profiles.find(p => (p.email || '').toLowerCase() === key)
+        || profiles.find(p => (p.full_name || '').trim().toLowerCase() === key)
+        || null;
+}
+
+function getCustomerProfilesMatching(query) {
+    const key = String(query || '').trim().toLowerCase();
+    const profiles = (state.profiles || []).filter(p => (p.email || '').trim() !== '');
+    if (!key) return profiles.slice(0, 6);
+
+    return profiles
+        .filter(p => (p.email || '').toLowerCase().includes(key) || (p.full_name || '').toLowerCase().includes(key))
+        .slice(0, 8);
 }
 
 function getCustomerEmailForUserId(userId) {
@@ -2703,28 +2718,102 @@ function getCustomerEmailForUserId(userId) {
     return profile ? (profile.email || '') : '';
 }
 
-function renderInvoiceCustomerOptions(currentEmail = '') {
-    const list = document.getElementById('invoice-customer-options');
-    if (!list) return;
+function setInvoiceCustomerSelection(profile) {
+    const uidInput = document.getElementById('inv-customer-user-id');
+    const textInput = document.getElementById('inv-customer-email-input');
+    const chip = document.getElementById('inv-customer-selected');
+    const label = document.getElementById('inv-customer-selected-label');
+    const box = document.getElementById('inv-customer-suggestions');
 
-    const profiles = (state.profiles || [])
-        .filter(p => (p.email || '').trim() !== '')
-        .slice()
-        .sort((a, b) => (a.email || '').localeCompare(b.email || ''));
+    if (!profile) {
+        if (uidInput) uidInput.value = '';
+        chip?.classList.add('hidden');
+        chip?.classList.remove('flex');
+        return;
+    }
 
-    list.innerHTML = profiles.map(p => {
-        const name = (p.full_name || '').trim();
-        return `<option value="${escapeHtml(p.email)}">${escapeHtml(name || 'Customer')}</option>`;
+    if (uidInput) uidInput.value = profile.user_id || '';
+    if (textInput) textInput.value = (profile.full_name || '').trim() || profile.email || '';
+    if (label) {
+        const name = (profile.full_name || '').trim() || 'Customer';
+        label.textContent = `${name} — ${profile.email || 'tanpa email'}`;
+    }
+    chip?.classList.remove('hidden');
+    chip?.classList.add('flex');
+    box?.classList.add('hidden');
+}
+
+function clearInvoiceCustomerSelection() {
+    state.invoiceCustomerCleared = true;
+    setInvoiceCustomerSelection(null);
+    const textInput = document.getElementById('inv-customer-email-input');
+    if (textInput) {
+        textInput.value = '';
+        textInput.dataset.cleared = '1';
+    }
+}
+
+function renderInvoiceCustomerSuggestions(query) {
+    const box = document.getElementById('inv-customer-suggestions');
+    if (!box) return;
+
+    // Mengetik lagi berarti pilihan sebelumnya batal.
+    state.invoiceCustomerCleared = false;
+    const uidInput = document.getElementById('inv-customer-user-id');
+    if (uidInput) uidInput.value = '';
+    document.getElementById('inv-customer-selected')?.classList.add('hidden');
+
+    const matches = getCustomerProfilesMatching(query);
+    if (matches.length === 0) {
+        box.classList.remove('hidden');
+        box.innerHTML = '<div class="px-3 py-2.5 text-[11px] text-slate-400 font-semibold">Tidak ada akun yang cocok. Cek ejaan nama panggilan atau email customer.</div>';
+        return;
+    }
+
+    box.classList.remove('hidden');
+    box.innerHTML = matches.map(p => {
+        const name = (p.full_name || '').trim() || 'Tanpa nama panggilan';
+        return `<button type="button" onclick="pickInvoiceCustomer('${escapeHtml(p.user_id)}')" class="w-full text-left px-3 py-2 hover:bg-lilac-50 border-b border-slate-100 last:border-0">
+            <span class="block text-xs font-extrabold text-slate-800 truncate">${escapeHtml(name)}</span>
+            <span class="block text-[10px] text-slate-400 truncate">${escapeHtml(p.email || '')}</span>
+        </button>`;
     }).join('');
+}
 
-    const input = document.getElementById('inv-customer-email-input');
-    if (input) input.value = currentEmail || '';
+function pickInvoiceCustomer(userId) {
+    const profile = (state.profiles || []).find(p => p.user_id === userId);
+    if (!profile) return;
+    state.invoiceCustomerCleared = false;
+    setInvoiceCustomerSelection(profile);
+}
+
+function renderInvoiceCustomerOptions(selectedUserId = '') {
+    state.invoiceCustomerCleared = false;
+
+    const uidInput = document.getElementById('inv-customer-user-id');
+    const textInput = document.getElementById('inv-customer-email-input');
+    const chip = document.getElementById('inv-customer-selected');
+    const box = document.getElementById('inv-customer-suggestions');
+
+    if (uidInput) uidInput.value = '';
+    if (textInput) {
+        textInput.value = '';
+        delete textInput.dataset.cleared;
+    }
+    const label = document.getElementById('inv-customer-selected-label');
+    if (label) label.textContent = '';
+    chip?.classList.add('hidden');
+    chip?.classList.remove('flex');
+    box?.classList.add('hidden');
+
+    const profile = selectedUserId ? (state.profiles || []).find(p => p.user_id === selectedUserId) : null;
+    if (profile) setInvoiceCustomerSelection(profile);
 
     const note = document.getElementById('inv-customer-link-note');
     if (note) {
-        const known = profiles.length;
+        const known = (state.profiles || []).filter(p => (p.email || '').trim() !== '').length;
         note.innerHTML = known > 0
-            ? `Ketik atau pilih dari <strong>${known} akun customer</strong> yang sudah daftar. Tagihan langsung muncul di halaman <strong>Pesanan Saya</strong> mereka tanpa perlu menulis kode. Kosongkan untuk tagihan tanpa akun.`
+            ? `Cari pakai <strong>nama panggilan</strong> atau email dari <strong>${known} akun customer</strong>. Tagihan langsung muncul di halaman <strong>Pesanan Saya</strong> mereka tanpa perlu menulis kode.`
             : 'Belum ada akun customer terdaftar. Kosongkan kolom ini untuk membuat tagihan tanpa akun.';
     }
 }
@@ -2755,7 +2844,7 @@ function openEditInvoiceModal(id) {
     document.getElementById('edit-invoice-id').value = inv.id;
     document.getElementById('inv-code-input').value = inv.invoice_code;
     document.getElementById('inv-customer-input').value = inv.customer_name || '';
-    renderInvoiceCustomerOptions(getCustomerEmailForUserId(inv.user_id));
+    renderInvoiceCustomerOptions(inv.user_id || '');
     document.getElementById('inv-batch-input').value = inv.batch_info || '';
     document.getElementById('inv-amount-input').value = inv.amount || 0;
     document.getElementById('inv-status-input').value = inv.status || 'Belum Bayar';
@@ -2812,23 +2901,48 @@ async function handleSaveInvoice(e) {
         payload.penalty_amount = 0;
     }
 
-    // Hubungkan tagihan ke akun customer (kalau email diisi), supaya otomatis muncul
-    // di halaman "Pesanan Saya" miliknya tanpa perlu mengetik kode tagihan.
-    const customerEmail = (document.getElementById('inv-customer-email-input')?.value || '').trim();
-    if (customerEmail) {
-        const profile = getCustomerProfileByEmail(customerEmail);
-        if (!profile) {
-            showToast(`Akun customer dengan email ${customerEmail} tidak ditemukan. Minta customer mendaftar dulu, atau kosongkan kolom akun.`, 'error');
+    // Hubungkan tagihan ke akun customer (nama panggilan atau email), supaya otomatis
+    // muncul di halaman "Pesanan Saya" miliknya tanpa perlu mengetik kode tagihan.
+    const selectedUserId = (document.getElementById('inv-customer-user-id')?.value || '').trim();
+    const typedQuery = (document.getElementById('inv-customer-email-input')?.value || '').trim();
+
+    let linkedProfile = null;
+    if (selectedUserId) {
+        linkedProfile = (state.profiles || []).find(p => p.user_id === selectedUserId) || null;
+    } else if (typedQuery) {
+        // Dicocokkan persis ke seluruh daftar profil (bukan hanya 8 saran teratas),
+        // supaya nama yang sama-sama muncul di saran tetap terdeteksi ambigu.
+        const candidates = (state.profiles || []).filter(p =>
+            (p.email || '').toLowerCase() === typedQuery.toLowerCase()
+            || (p.full_name || '').trim().toLowerCase() === typedQuery.toLowerCase()
+        );
+
+        if (candidates.length > 1) {
+            showToast(`Ada ${candidates.length} akun bernama "${typedQuery}". Pilih salah satu dari daftar saran (pakai email) supaya tidak salah akun.`, 'error');
             return;
         }
-        payload.user_id = profile.user_id;
-        if (!payload.customer_name && (profile.full_name || '').trim()) payload.customer_name = profile.full_name.trim();
+
+        if (candidates.length === 0) {
+            showToast(`Akun customer "${typedQuery}" tidak ditemukan. Cek nama panggilan/emailnya, atau kosongkan kolom akun.`, 'error');
+            return;
+        }
+
+        linkedProfile = candidates[0];
+    }
+
+    if (linkedProfile) {
+        payload.user_id = linkedProfile.user_id;
+        if (!payload.customer_name && (linkedProfile.full_name || '').trim()) payload.customer_name = linkedProfile.full_name.trim();
+    } else if (state.invoiceCustomerCleared) {
+        payload.user_id = null;
     } else if (existingInv && existingInv.user_id) {
         // Edit tanpa mengubah kolom akun: jangan sampai tautannya hilang.
         payload.user_id = existingInv.user_id;
     } else {
         payload.user_id = null;
     }
+
+    state.invoiceCustomerCleared = false;
 
     closeModal('invoice-modal');
 

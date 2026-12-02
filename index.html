@@ -2296,9 +2296,16 @@
 
                 <div class="p-3.5 rounded-2xl bg-lilac-50/60 border border-lilac-200 space-y-1.5">
                     <label for="inv-customer-email-input" class="block text-xs font-extrabold text-lilac-700">Hubungkan ke Akun Customer (opsional)</label>
-                    <input type="text" id="inv-customer-email-input" list="invoice-customer-options" placeholder="email customer yang sudah daftar" class="w-full px-4 py-2.5 rounded-xl bg-white border-2 border-lilac-200 focus:border-lilac-500 outline-none text-xs sm:text-sm font-bold text-slate-800">
-                    <datalist id="invoice-customer-options"></datalist>
-                    <p id="inv-customer-link-note" class="text-[11px] text-slate-500 font-medium leading-relaxed">Kalau diisi, tagihan langsung muncul di halaman <strong>Pesanan Saya</strong> akun tersebut tanpa perlu menulis kode tagihan. Kosongkan untuk tagihan tanpa akun.</p>
+                    <input type="hidden" id="inv-customer-user-id">
+                    <div class="relative">
+                        <input type="text" id="inv-customer-email-input" autocomplete="off" oninput="renderInvoiceCustomerSuggestions(this.value)" placeholder="Cari nama panggilan atau email..." class="w-full px-4 py-2.5 rounded-xl bg-white border-2 border-lilac-200 focus:border-lilac-500 outline-none text-xs sm:text-sm font-bold text-slate-800">
+                        <div id="inv-customer-suggestions" class="hidden absolute z-20 left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border-2 border-lilac-200 rounded-xl shadow-xl"></div>
+                    </div>
+                    <div id="inv-customer-selected" class="hidden items-center justify-between gap-2 px-3 py-2 rounded-xl bg-tosca-50 border border-tosca-200">
+                        <span id="inv-customer-selected-label" class="text-[11px] font-extrabold text-tosca-800 truncate"></span>
+                        <button type="button" onclick="clearInvoiceCustomerSelection()" class="text-[10px] font-extrabold text-rose-600 shrink-0">Lepas</button>
+                    </div>
+                    <p id="inv-customer-link-note" class="text-[11px] text-slate-500 font-medium leading-relaxed">Cari pakai <strong>nama panggilan</strong> atau email. Kalau sudah dipilih, tagihan langsung muncul di halaman <strong>Pesanan Saya</strong> akun tersebut tanpa perlu menulis kode tagihan. Kosongkan untuk tagihan tanpa akun.</p>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2714,6 +2721,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=33" defer></script>
+    <script src="js/app.js?v=35" defer></script>
 </body>
 </html>
