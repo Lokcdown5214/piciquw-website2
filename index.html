@@ -45,7 +45,7 @@
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
     <link rel="stylesheet" href="css/tailwind.css?v=16">
-    <link rel="stylesheet" href="css/style.css?v=5">
+    <link rel="stylesheet" href="css/style.css?v=8">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
 
@@ -117,10 +117,69 @@
         </svg>
     </div>
 
-    <!-- Tombol LINE mengambang (khusus layar HP) -->
-    <a href="https://line.me/ti/p/xB6NJvKz2t" target="_blank" rel="noopener noreferrer" aria-label="Chat admin via LINE" class="sm:hidden fixed bottom-4 right-4 z-40 w-14 h-14 rounded-full bg-[#06C755] text-white shadow-xl flex items-center justify-center">
-        <i data-lucide="message-circle" class="w-6 h-6"></i>
-    </a>
+    <!-- ==================== PUSAT BANTUAN MENGAMBANG ====================
+         Dua kanal: "Tanya PICIQUW" (asisten otomatis, gratis) dan "Tanya Admin"
+         (langsung ke LINE admin). Tampil di HP maupun desktop, dan tombolnya
+         bisa disembunyikan user (pilihannya diingat di perangkat ini). -->
+    <div id="cs-widget" class="cs-widget">
+
+        <!-- Panel chat asisten -->
+        <section id="cs-chat" class="cs-chat hidden" role="dialog" aria-label="Tanya PICIQUW" aria-modal="false">
+            <div class="cs-chat-head">
+                <div class="cs-chat-id">
+                    <span class="cs-chat-badge" aria-hidden="true"><i data-lucide="sparkles" class="w-5 h-5"></i></span>
+                    <div class="min-w-0">
+                        <h2 class="cs-chat-title">Tanya PICIQUW</h2>
+                        <p class="cs-chat-sub"><span class="cs-live-dot" aria-hidden="true"></span> Asisten otomatis &middot; gratis</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeCsChat()" class="cs-chat-close" aria-label="Tutup chat">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div id="cs-chat-body" class="cs-chat-body" aria-live="polite">
+                <div class="cs-msg cs-msg-bot">
+                    <span class="cs-avatar" aria-hidden="true">
+                        <img src="assets/logo-piciquw-256.jpg" alt="" width="30" height="30" loading="lazy">
+                    </span>
+                    <div class="cs-bubble">
+                        Halo kak! 👋 Mau tanya soal order, pembayaran, pengiriman, atau refund? Pilih topik di bawah atau tulis pertanyaanmu.
+                    </div>
+                </div>
+                <p class="cs-label">Topik populer</p>
+                <div id="cs-topics" class="cs-topics"></div>
+            </div>
+
+            <form id="cs-chat-form" class="cs-chat-form" autocomplete="off">
+                <input id="cs-chat-input" type="text" maxlength="300" placeholder="Tulis pertanyaanmu..." aria-label="Tulis pertanyaan" class="cs-input">
+                <button type="submit" class="cs-send" aria-label="Kirim pertanyaan">
+                    <i data-lucide="arrow-up" class="w-4 h-4"></i>
+                </button>
+            </form>
+            <p class="cs-foot">Jawaban diambil dari panduan PICIQUW. Butuh admin? <a href="https://line.me/ti/p/xB6NJvKz2t" target="_blank" rel="noopener noreferrer">Tanya Admin</a>.</p>
+        </section>
+
+        <!-- Dua tombol kanal + tombol sembunyikan -->
+        <div id="cs-launcher" class="cs-launcher">
+            <button type="button" id="cs-open-chat" onclick="openCsChat()" class="cs-channel" aria-controls="cs-chat" aria-expanded="false">
+                <span class="cs-channel-label">Tanya PICIQUW</span>
+                <span class="cs-channel-icon cs-icon-ai" aria-hidden="true"><i data-lucide="sparkles" class="w-5 h-5"></i></span>
+            </button>
+            <a href="https://line.me/ti/p/xB6NJvKz2t" target="_blank" rel="noopener noreferrer" class="cs-channel" aria-label="Tanya admin lewat LINE">
+                <span class="cs-channel-label">Tanya Admin</span>
+                <span class="cs-channel-icon cs-icon-admin" aria-hidden="true"><i data-lucide="user-round" class="w-5 h-5"></i></span>
+            </a>
+            <button type="button" onclick="hideCsLauncher()" class="cs-fab cs-fab-light" aria-label="Sembunyikan tombol bantuan" title="Sembunyikan tombol bantuan">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <!-- Muncul setelah tombolnya disembunyikan -->
+        <button type="button" id="cs-show-btn" onclick="showCsLauncher()" class="cs-fab cs-fab-ai hidden" aria-label="Tampilkan tombol bantuan" title="Bantuan PICIQUW">
+            <i data-lucide="message-circle" class="w-6 h-6"></i>
+        </button>
+    </div>
 
     <!-- Toast Notification Container -->
     <div id="toast-container" class="fixed top-4 right-4 left-4 sm:left-auto sm:right-5 z-50 flex flex-col items-end gap-2.5 sm:max-w-xs pointer-events-none"></div>
@@ -2860,6 +2919,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=44" defer></script>
+    <script src="js/app.js?v=46" defer></script>
 </body>
 </html>

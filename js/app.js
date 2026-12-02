@@ -176,6 +176,398 @@ function updateNavLayout() {
     if (visible.length % 2 === 1) visible[visible.length - 1].classList.add('nav-last');
 }
 
+// ==================== PUSAT BANTUAN: TANYA PICIQUW & TANYA ADMIN ====================
+// "Tanya PICIQUW" menjawab pertanyaan dari panduan yang sudah ada di situs
+// (aturan order/pembayaran + QnA & kebijakan yang diatur admin), jadi gratis,
+// tanpa API berbayar, dan tetap jalan walau koneksi lambat.
+// "Tanya Admin" langsung membuka LINE admin.
+const CS_HIDDEN_KEY = 'piciquw-cs-hidden';
+
+// Kata yang terlalu umum, tidak dipakai untuk mencocokkan pertanyaan.
+const CS_STOPWORDS = new Set([
+    'yang', 'untuk', 'saya', 'aku', 'kak', 'kaka', 'min', 'admin', 'piciquw', 'gimana', 'bagaimana',
+    'apa', 'itu', 'ini', 'bisa', 'kah', 'dong', 'ya', 'nya', 'dengan', 'atau', 'dan', 'dari', 'kalau',
+    'mau', 'ingin', 'gak', 'ga', 'tidak', 'engga', 'adalah', 'cara', 'berapa', 'kapan', 'dimana', 'mana',
+    'sudah', 'belum', 'harus', 'cukup', 'juga', 'sih', 'deh', 'aja', 'saja', 'punya', 'kamu', 'kau',
+    'kami', 'kita', 'ada', 'buat', 'bikin', 'nih', 'tuh', 'kok', 'kenapa', 'napa', 'tolong', 'minta',
+    'boleh', 'pakai', 'bagi', 'pada', 'sama', 'biar', 'jadi', 'masih', 'the', 'and', 'you'
+]);
+
+// Jawaban inti. QnA dari admin dan kebijakan refund ditambahkan saat diminta,
+// supaya teks terbaru dari Dashboard ikut terpakai.
+const CS_KNOWLEDGE = [
+    {
+        id: 'order',
+        title: 'Cara order',
+        desc: 'Ikut PO & isi form order',
+        icon: 'package',
+        keywords: ['order', 'pesan', 'pesanan', 'beli', 'belanja', 'checkout', 'po', 'preorder', 'keranjang', 'marketplace', 'form', 'cara order'],
+        answer: '<strong>Cara order di PICIQUW:</strong><br>1. Buka menu <strong>Marketplace</strong>.<br>2. Pilih produk &amp; variannya, lalu klik <strong>Beli</strong> (atau masukkan ke keranjang).<br>3. Isi nama, kontak LINE/WhatsApp, dan catatan, lalu klik <strong>Buat Pesanan</strong>.<br>4. Kode tagihan langsung muncul dan kamu diarahkan ke halaman <strong>Cek Tagihan</strong>.<br><br>Pesanan diproses setelah bukti bayar diverifikasi admin.'
+    },
+    {
+        id: 'bayar',
+        title: 'Pembayaran',
+        desc: 'QRIS, transfer, kode unik',
+        icon: 'credit-card',
+        keywords: ['bayar', 'pembayaran', 'transfer', 'qris', 'rekening', 'bank', 'ewallet', 'e-wallet', 'dana', 'ovo', 'gopay', 'shopeepay', 'kode unik', 'nominal', 'lunas', 'dp', 'cicil'],
+        answer: 'Pembayaran lewat halaman <strong>Cek Tagihan</strong>: masukkan kode tagihan (contoh <code>PCQ-7K4M-X9QA</code>), lalu transfer <strong>pas</strong> sesuai total yang tertera.<br><br>&bull; Total sudah termasuk <strong>kode unik 1–99 rupiah</strong>, jangan dibulatkan.<br>&bull; <strong>QRIS</strong> hanya untuk tagihan sampai <strong>Rp 200.000</strong>; di atas itu pakai transfer bank / e-wallet.<br>&bull; Pembayaran memakai <strong>Bayar Lunas</strong> (tidak ada DP).<br>&bull; Setelah transfer, unggah screenshot bukti bayar di halaman tagihan yang sama.'
+    },
+    {
+        id: 'kirim',
+        title: 'Pengiriman',
+        desc: 'Estimasi barang sampai',
+        icon: 'truck',
+        keywords: ['kirim', 'pengiriman', 'ongkir', 'paket', 'resi', 'batch', 'tracker', 'estimasi', 'lama', 'sampai', 'gudang', 'konsolidasi', 'shipping', 'otw', 'done', 'wh'],
+        answer: 'Alur paket bisa dipantau di menu <strong>Batch Tracker</strong> (KR, CH, JP, THAI). Tahapannya: <strong>Pre-order &rarr; Shipping &rarr; WH Luar &rarr; OTW INA &rarr; WH INA &rarr; Pelunasan &rarr; Done</strong>.<br><br>Pengiriman ke rumah dilakukan lewat <strong>checkout Shopee</strong> memakai link packing yang muncul di halaman tagihan (opsi CO Shopee). Ongkir lokal dihitung Shopee saat checkout.'
+    },
+    {
+        id: 'shopee',
+        title: 'CO Shopee',
+        desc: 'Checkout barang via Shopee',
+        icon: 'shopping-bag',
+        keywords: ['shopee', 'packing', 'link', 'ditimbun', 'titip', 'simpan', 'penitipan', 'co'],
+        answer: '<strong>CO Shopee</strong> &mdash; link checkout packing Shopee langsung muncul di halaman Cek Tagihan begitu bukti bayar terkirim, lalu barang dikirim ke rumah lewat Shopee.<br><br><strong>Ditimbun</strong> &mdash; barang disimpan dulu oleh admin, jadi tidak ada link checkout. Barang bisa diminta dikirim kapan saja.'
+    },
+    {
+        id: 'cektagihan',
+        title: 'Cek tagihan',
+        desc: 'Lupa kode tagihan',
+        icon: 'receipt',
+        keywords: ['tagihan', 'invoice', 'kode', 'lupa', 'cek', 'lihat'],
+        answer: 'Buka menu <strong>Cek Tagihan</strong>, masukkan <strong>kode tagihan</strong> (contoh <code>PCQ-7K4M-X9QA</code>), lalu klik <strong>Lihat Tagihan</strong>.<br><br>Lupa kodenya? Isi nama + kontak yang dipakai saat memesan di formulir pencarian tagihan pada halaman yang sama.'
+    },
+    {
+        id: 'denda',
+        title: 'Denda telat',
+        desc: 'Batas 3 hari & denda harian',
+        icon: 'alarm-clock',
+        keywords: ['denda', 'telat', 'terlambat', 'batas', 'tempo', 'grace', '72', 'penalti', 'hari'],
+        answer: 'Tagihan bebas denda <strong>3 hari (72 jam)</strong> sejak dibuat. Lewat dari itu dikenakan <strong>Rp 2.000 per hari</strong> sampai tagihan ditandai <strong>Lunas</strong>.<br><br>Sisa waktunya bisa dilihat langsung di halaman tagihan.'
+    },
+    {
+        id: 'bukti',
+        title: 'Bukti ditolak',
+        desc: 'Upload ulang bukti bayar',
+        icon: 'image',
+        keywords: ['bukti', 'ditolak', 'tolak', 'upload', 'unggah', 'screenshot', 'foto', 'verifikasi', 'buram', 'blur'],
+        answer: 'Kalau status tagihanmu <strong>Bukti Ditolak</strong>, biasanya fotonya buram atau nominal/tujuan transfer belum sesuai.<br><br>Buka lagi kode tagihanmu, baca catatan admin, lalu unggah ulang screenshot bukti bayar yang jelas. Kalau masih ditolak, tanya admin lewat LINE ya.'
+    },
+    {
+        id: 'refund',
+        title: 'Pembatalan & refund',
+        desc: 'Aturan batal / refund',
+        icon: 'rotate-ccw',
+        keywords: ['refund', 'batal', 'pembatalan', 'uang', 'kembali', 'cancel', 'retur', 'penitipan', 'ganti'],
+        answer: 'Kebijakan pembatalan, refund, dan penitipan diatur admin dan bisa dibaca lengkap di halaman <strong>QnA &amp; Kontak</strong>.'
+    },
+    {
+        id: 'akun',
+        title: 'Akun & pesanan',
+        desc: 'Masuk, riwayat pesanan',
+        icon: 'user-round',
+        keywords: ['akun', 'masuk', 'login', 'daftar', 'riwayat', 'history', 'google', 'password', 'sandi', 'lupa password'],
+        answer: 'Klik <strong>Masuk</strong> di menu untuk daftar/masuk (bisa juga dengan Google). Setelah masuk, tombolnya berubah jadi <strong>Pesanan Saya</strong> dan semua tagihanmu terkumpul di sana.<br><br>Tidak mau pakai akun? Cek tagihan tetap bisa lewat menu <strong>Cek Tagihan</strong> dengan nama + kontak saat memesan.'
+    },
+    {
+        id: 'admin',
+        title: 'Tanya admin',
+        desc: 'LINE @piciquw',
+        icon: 'headset',
+        keywords: ['admin', 'line', 'kontak', 'hubungi', 'cs', 'customer service', 'manusia', 'orang', 'wa', 'whatsapp', 'nomor'],
+        answer: 'Admin PICIQUW aktif di <strong>LINE @piciquw</strong>. Klik tombol <strong>Tanya Admin</strong> di kanan bawah untuk langsung membuka chat, atau ketik pertanyaanmu di sini dulu ya.'
+    }
+];
+
+// Topik yang tampil di awal panel chat.
+const CS_POPULAR_TOPICS = ['order', 'bayar', 'kirim', 'shopee'];
+
+function csNormalize(text) {
+    return String(text || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function csTokens(text) {
+    return csNormalize(text).split(' ').filter(word => word.length >= 3 && !CS_STOPWORDS.has(word));
+}
+
+// QnA yang dipublikasikan admin + kebijakan refund ikut dijadikan sumber jawaban.
+function getCsKnowledge() {
+    const entries = CS_KNOWLEDGE.map(item => ({ ...item, keywords: [...item.keywords] }));
+
+    const policies = getActivePolicies();
+    if (policies.length) {
+        const refund = entries.find(item => item.id === 'refund');
+        if (refund) {
+            refund.answer += '<br><br><strong>Kebijakan dari admin:</strong><br>' + policies.slice(0, 3).map(policy =>
+                '&bull; <strong>' + escapeHtml(policy.question) + '</strong><br>' + escapeHtml(policy.answer).replace(/\r?\n/g, '<br>')
+            ).join('<br><br>');
+        }
+    }
+
+    (state.qnaItems || [])
+        .filter(item => item && item.is_published && String(item.question || '').trim() && String(item.answer || '').trim())
+        .slice(0, 40)
+        .forEach(item => {
+            entries.push({
+                id: 'qna-' + item.id,
+                title: item.question,
+                desc: '',
+                icon: 'help-circle',
+                keywords: csTokens(item.question),
+                answer: item.answer
+            });
+        });
+
+    return entries;
+}
+
+function csScore(entry, tokens, normalizedQuery) {
+    const bag = new Set();
+    (entry.keywords || []).forEach(keyword => csTokens(keyword).forEach(token => bag.add(token)));
+    csTokens(entry.title).forEach(token => bag.add(token));
+
+    // Kata yang ada di judul topik lebih kuat daripada yang hanya ada di kata kunci.
+    const titleBag = new Set(csTokens(entry.title));
+
+    let score = 0;
+    tokens.forEach(token => {
+        if (titleBag.has(token)) { score += 4; return; }
+        if (bag.has(token)) { score += 3; return; }
+        if (token.length >= 4) {
+            for (const word of bag) {
+                if (word.startsWith(token) || token.startsWith(word)) { score += 2; break; }
+            }
+        }
+    });
+
+    // Judul yang disebut utuh dapat bobot lebih besar.
+    const title = csNormalize(entry.title);
+    if (title.length >= 6 && normalizedQuery.includes(title)) score += 5;
+
+    return score;
+}
+
+function csFindEntry(query) {
+    const tokens = csTokens(query);
+    if (!tokens.length) return null;
+
+    const normalizedQuery = csNormalize(query);
+    let best = null;
+    let bestScore = 0;
+
+    getCsKnowledge().forEach(entry => {
+        const score = csScore(entry, tokens, normalizedQuery);
+        if (score > bestScore) { bestScore = score; best = entry; }
+    });
+
+    return bestScore >= 3 ? best : null;
+}
+
+function renderCsTopics() {
+    const box = document.getElementById('cs-topics');
+    if (!box) return;
+
+    const entries = getCsKnowledge();
+    box.innerHTML = CS_POPULAR_TOPICS
+        .map(id => entries.find(item => item.id === id))
+        .filter(Boolean)
+        .map(item => `
+            <button type="button" class="cs-topic" data-cs-ask="${escapeHtml(item.id)}">
+                <span class="cs-topic-icon"><i data-lucide="${escapeHtml(item.icon)}" class="w-3.5 h-3.5"></i></span>
+                <span class="cs-topic-title">${escapeHtml(item.title)}</span>
+                <span class="cs-topic-desc">${escapeHtml(item.desc)}</span>
+            </button>
+        `).join('');
+
+    if (window.lucide) lucide.createIcons();
+}
+
+function csScrollToBottom() {
+    const body = document.getElementById('cs-chat-body');
+    if (body) body.scrollTop = body.scrollHeight;
+}
+
+function csAppendMessage(role, content) {
+    const body = document.getElementById('cs-chat-body');
+    if (!body) return;
+
+    const wrapper = document.createElement('div');
+    wrapper.className = `cs-msg ${role === 'user' ? 'cs-msg-user' : 'cs-msg-bot'}`;
+    wrapper.innerHTML = role === 'user'
+        ? `<div class="cs-bubble cs-bubble-user">${escapeHtml(content)}</div>`
+        : `<span class="cs-avatar" aria-hidden="true"><img src="assets/logo-piciquw-256.jpg" alt="" width="30" height="30" loading="lazy"></span>`
+            + `<div class="cs-bubble">${sanitizeQnaHtml(content)}</div>`;
+
+    body.appendChild(wrapper);
+    csScrollToBottom();
+}
+
+function csShowTyping() {
+    const body = document.getElementById('cs-chat-body');
+    if (!body) return null;
+
+    const typing = document.createElement('div');
+    typing.className = 'cs-msg cs-msg-bot cs-typing';
+    typing.innerHTML = '<span class="cs-avatar" aria-hidden="true"><img src="assets/logo-piciquw-256.jpg" alt="" width="30" height="30" loading="lazy"></span>'
+        + '<div class="cs-bubble"><span class="cs-dot-anim"></span><span class="cs-dot-anim"></span><span class="cs-dot-anim"></span></div>';
+    body.appendChild(typing);
+    csScrollToBottom();
+    return typing;
+}
+
+function csRelatedTopics(id) {
+    const map = {
+        order: ['bayar', 'kirim'],
+        bayar: ['cektagihan', 'denda'],
+        cektagihan: ['bayar', 'bukti'],
+        kirim: ['shopee', 'admin'],
+        shopee: ['kirim', 'admin'],
+        denda: ['bayar', 'admin'],
+        bukti: ['bayar', 'admin'],
+        refund: ['admin'],
+        akun: ['cektagihan', 'admin'],
+        admin: ['order']
+    };
+    return map[id] || ['order', 'bayar'];
+}
+
+function csSuggest(ids) {
+    const body = document.getElementById('cs-chat-body');
+    if (!body) return;
+
+    const entries = getCsKnowledge();
+    const items = ids.map(id => entries.find(item => item.id === id)).filter(Boolean);
+    if (!items.length) return;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'cs-suggest';
+    wrap.innerHTML = items.map(item =>
+        `<button type="button" class="cs-topic" data-cs-ask="${escapeHtml(item.id)}"><span class="cs-topic-title">${escapeHtml(item.title)}</span></button>`
+    ).join('');
+    body.appendChild(wrap);
+    csScrollToBottom();
+}
+
+// Nomor urut supaya jawaban lama tidak muncul menimpa pertanyaan baru.
+let csReplySeq = 0;
+
+function askCsQuestion(question, entry) {
+    if (!document.getElementById('cs-chat-body')) return;
+
+    csAppendMessage('user', question);
+
+    const seq = ++csReplySeq;
+    const match = entry || csFindEntry(question);
+    const typing = csShowTyping();
+
+    window.setTimeout(() => {
+        if (typing) typing.remove();
+        if (seq !== csReplySeq) return;
+
+        if (!match) {
+            csAppendMessage('bot', 'Belum ketemu jawabannya nih 😅 Coba pilih topik di bawah, atau langsung <strong>tanya admin</strong> lewat LINE ya.');
+            csSuggest(['order', 'bayar', 'kirim']);
+            return;
+        }
+
+        csAppendMessage('bot', match.answer);
+        csSuggest(csRelatedTopics(match.id));
+    }, 380);
+}
+
+function askCsTopic(id) {
+    const entry = getCsKnowledge().find(item => item.id === id);
+    if (entry) askCsQuestion(entry.title, entry);
+}
+
+function handleCsBodyClick(event) {
+    const button = event.target.closest('[data-cs-ask]');
+    if (!button) return;
+    askCsTopic(button.getAttribute('data-cs-ask'));
+}
+
+function handleCsSubmit(event) {
+    event.preventDefault();
+    const input = document.getElementById('cs-chat-input');
+    if (!input) return;
+
+    const question = input.value.trim();
+    if (!question) return;
+
+    input.value = '';
+    askCsQuestion(question, null);
+}
+
+function openCsChat() {
+    const panel = document.getElementById('cs-chat');
+    if (!panel) return;
+
+    panel.classList.remove('hidden');
+    applyCsLauncherState(readCsHidden());
+    renderCsTopics();
+
+    const openButton = document.getElementById('cs-open-chat');
+    if (openButton) openButton.setAttribute('aria-expanded', 'true');
+
+    // Di desktop langsung siap mengetik; di HP tidak, supaya keyboard tidak
+    // tiba-tiba menutupi panel.
+    const input = document.getElementById('cs-chat-input');
+    if (input && window.innerWidth >= 640) input.focus();
+    csScrollToBottom();
+}
+
+function closeCsChat() {
+    const panel = document.getElementById('cs-chat');
+    if (!panel) return;
+
+    panel.classList.add('hidden');
+    applyCsLauncherState(readCsHidden());
+
+    const openButton = document.getElementById('cs-open-chat');
+    if (openButton) openButton.setAttribute('aria-expanded', 'false');
+}
+
+function readCsHidden() {
+    try { return localStorage.getItem(CS_HIDDEN_KEY) === '1'; } catch (err) { return false; }
+}
+
+// Panel chat terbuka = tombol kanal disembunyikan sementara.
+function applyCsLauncherState(hidden) {
+    const chat = document.getElementById('cs-chat');
+    const launcher = document.getElementById('cs-launcher');
+    const showButton = document.getElementById('cs-show-btn');
+    const chatOpen = Boolean(chat && !chat.classList.contains('hidden'));
+
+    if (launcher) launcher.classList.toggle('hidden', hidden || chatOpen);
+    if (showButton) showButton.classList.toggle('hidden', !hidden || chatOpen);
+}
+
+function hideCsLauncher() {
+    try { localStorage.setItem(CS_HIDDEN_KEY, '1'); } catch (err) { /* mode privat */ }
+    applyCsLauncherState(true);
+}
+
+function showCsLauncher() {
+    try { localStorage.setItem(CS_HIDDEN_KEY, '0'); } catch (err) { /* mode privat */ }
+    applyCsLauncherState(false);
+}
+
+function initCsWidget() {
+    applyCsLauncherState(readCsHidden());
+    renderCsTopics();
+
+    const body = document.getElementById('cs-chat-body');
+    if (body) body.addEventListener('click', handleCsBodyClick);
+
+    const form = document.getElementById('cs-chat-form');
+    if (form) form.addEventListener('submit', handleCsSubmit);
+
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        const panel = document.getElementById('cs-chat');
+        if (panel && !panel.classList.contains('hidden')) closeCsChat();
+    });
+}
+
 function renderAccountUI() {
     const label = document.getElementById('nav-account-label');
     const nav = document.getElementById('nav-account');
@@ -230,6 +622,7 @@ async function initApp() {
     renderQnaPills();
     renderQnaSection();
     renderSocialContacts();
+    initCsWidget();
     lucide.createIcons();
 
     applySiteMetadata();

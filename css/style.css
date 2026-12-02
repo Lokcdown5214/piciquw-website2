@@ -162,3 +162,365 @@ img[data-logo-state] { visibility: hidden; }
     justify-content: center;
 }
 img[data-logo-state="failed"] + .logo-fallback { display: flex; }
+
+/* ==================== PUSAT BANTUAN MENGAMBANG ====================
+   Dua kanal: "Tanya PICIQUW" (asisten otomatis, gratis) dan "Tanya Admin"
+   (langsung ke LINE admin). Tampil di HP & desktop, tombolnya bisa
+   disembunyikan user dan pilihannya diingat di perangkat. */
+.cs-widget {
+    --cs-bg: #FFFFFF;
+    --cs-panel: #FFFFFF;
+    --cs-card: #FBF7FF;
+    --cs-line: #F3E8FF;
+    --cs-text: #334155;
+    --cs-muted: #7C6A96;
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.6rem;
+    max-width: calc(100vw - 2rem);
+}
+
+.cs-launcher {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.55rem;
+}
+
+/* Satu kanal: label berbentuk pil + tombol bulat berisi ikon */
+.cs-channel {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    transition: transform 0.15s ease;
+}
+
+.cs-channel:hover { transform: translateX(-2px); }
+
+.cs-channel-label {
+    padding: 0.55rem 1.05rem;
+    border-radius: 999px;
+    background: var(--cs-bg);
+    border: 2px solid var(--cs-line);
+    color: #6D35B8;
+    font-size: 0.8rem;
+    font-weight: 800;
+    line-height: 1.2;
+    white-space: nowrap;
+    box-shadow: 0 10px 22px -14px rgba(159, 103, 236, 0.5);
+}
+
+.cs-channel-icon {
+    width: 3rem;
+    height: 3rem;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.cs-icon-ai {
+    background: linear-gradient(140deg, #B889F8, #8549D6);
+    color: #FFFFFF;
+    border: 1px solid rgba(159, 103, 236, 0.35);
+    box-shadow: 0 12px 24px -12px rgba(159, 103, 236, 0.6);
+}
+
+.cs-icon-admin {
+    background: linear-gradient(140deg, #76E4CA, #21B395);
+    color: #FFFFFF;
+    border: 1px solid rgba(33, 179, 149, 0.35);
+    box-shadow: 0 12px 24px -12px rgba(33, 179, 149, 0.55);
+}
+
+.cs-fab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    border: 0;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.cs-fab-light {
+    width: 3.25rem;
+    height: 3.25rem;
+    background: #FFFFFF;
+    color: #8549D6;
+    border: 2px solid #F3E8FF;
+    box-shadow: 0 14px 26px -14px rgba(159, 103, 236, 0.5);
+}
+
+.cs-fab-ai {
+    width: 3.5rem;
+    height: 3.5rem;
+    background: linear-gradient(140deg, #B889F8, #8549D6);
+    color: #FFFFFF;
+    box-shadow: 0 16px 30px -14px rgba(159, 103, 236, 0.65);
+}
+
+/* Panel chat */
+.cs-chat {
+    width: min(23.5rem, calc(100vw - 2rem));
+    max-height: min(34rem, calc(100vh - 7.5rem));
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 1.35rem;
+    background: var(--cs-panel);
+    border: 2px solid var(--cs-line);
+    box-shadow: 0 30px 70px -30px rgba(109, 53, 184, 0.35);
+    color: var(--cs-text);
+    animation: csPop 0.2s ease-out both;
+}
+
+/* Hanya opacity: ringan, tidak menggeser posisi panel. */
+@keyframes csPop {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.cs-chat-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.85rem 1rem;
+    background: linear-gradient(135deg, #FAF6FF, #EFFDF9);
+    border-bottom: 1px solid var(--cs-line);
+}
+
+.cs-chat-id { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
+
+.cs-chat-badge {
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 0.9rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: #FFFFFF;
+    background: linear-gradient(140deg, #B889F8, #8549D6);
+}
+
+.cs-chat-title {
+    margin: 0;
+    font-family: 'Nunito', sans-serif;
+    font-size: 0.95rem;
+    font-weight: 900;
+    line-height: 1.2;
+    color: #6D35B8;
+}
+
+.cs-chat-sub {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0.15rem 0 0;
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: var(--cs-muted);
+}
+
+.cs-live-dot { width: 0.4rem; height: 0.4rem; border-radius: 999px; background: #42CEB0; }
+
+.cs-chat-close {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border: 1px solid var(--cs-line);
+    background: #FFFFFF;
+    color: #8549D6;
+    cursor: pointer;
+}
+
+.cs-chat-body {
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 0.9rem;
+    scrollbar-width: thin;
+    scrollbar-color: #D1B0FF transparent;
+}
+
+.cs-chat-body::-webkit-scrollbar { width: 6px; }
+.cs-chat-body::-webkit-scrollbar-track { background: transparent; }
+.cs-chat-body::-webkit-scrollbar-thumb { background: #D1B0FF; border-radius: 999px; }
+
+.cs-msg { display: flex; align-items: flex-end; gap: 0.5rem; }
+.cs-msg-user { justify-content: flex-end; }
+
+.cs-avatar {
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 999px;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: #FFFFFF;
+    border: 1px solid #F3E8FF;
+}
+
+.cs-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.cs-bubble {
+    max-width: calc(100% - 2.4rem);
+    padding: 0.65rem 0.8rem;
+    border-radius: 1rem 1rem 1rem 0.35rem;
+    background: var(--cs-card);
+    border: 1px solid var(--cs-line);
+    font-size: 0.8rem;
+    line-height: 1.55;
+    color: var(--cs-text);
+    overflow-wrap: anywhere;
+}
+
+.cs-bubble strong { color: #6D35B8; font-weight: 800; }
+.cs-bubble code { background: #F3E8FF; color: #6D35B8; padding: 0.05rem 0.3rem; border-radius: 0.3rem; font-size: 0.75rem; }
+.cs-bubble a { color: #8549D6; font-weight: 800; text-decoration: underline; }
+
+.cs-bubble-user {
+    border-radius: 1rem 1rem 0.35rem 1rem;
+    background: linear-gradient(140deg, #9F67EC, #8549D6);
+    border-color: transparent;
+    color: #FFFFFF;
+}
+
+.cs-label {
+    margin: 0.15rem 0 0;
+    font-size: 0.66rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--cs-muted);
+}
+
+.cs-topics { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+
+.cs-topic {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3rem;
+    padding: 0.7rem 0.75rem;
+    text-align: left;
+    border-radius: 0.9rem;
+    background: var(--cs-card);
+    border: 1px solid var(--cs-line);
+    color: var(--cs-text);
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+}
+
+.cs-topic:hover { border-color: rgba(184, 137, 248, 0.7); }
+
+.cs-topic-icon {
+    width: 1.65rem;
+    height: 1.65rem;
+    border-radius: 0.55rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #F3E8FF;
+    color: #8549D6;
+}
+
+.cs-topic-title { font-size: 0.78rem; font-weight: 800; line-height: 1.25; }
+.cs-topic-desc { font-size: 0.68rem; font-weight: 600; line-height: 1.35; color: var(--cs-muted); }
+
+/* Saran topik lanjutan setelah jawaban */
+.cs-suggest { display: flex; flex-direction: column; gap: 0.4rem; margin-left: 2.4rem; }
+.cs-suggest .cs-topic { flex-direction: row; align-items: center; gap: 0.5rem; padding: 0.55rem 0.7rem; }
+.cs-suggest .cs-topic-title { font-size: 0.75rem; }
+
+.cs-chat-form {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.65rem 0.75rem;
+    border-top: 1px solid var(--cs-line);
+    background: #FAF6FF;
+}
+
+.cs-input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.6rem 0.9rem;
+    border-radius: 999px;
+    background: #FFFFFF;
+    border: 1px solid var(--cs-line);
+    color: var(--cs-text);
+    font-size: 0.8rem;
+    font-weight: 600;
+    outline: none;
+}
+
+.cs-input::placeholder { color: #A093B5; }
+.cs-input:focus { border-color: rgba(159, 103, 236, 0.8); }
+
+.cs-send {
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 999px;
+    border: 0;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(140deg, #9F67EC, #8549D6);
+    color: #FFFFFF;
+    cursor: pointer;
+}
+
+.cs-foot { margin: 0; padding: 0 0.9rem 0.7rem; font-size: 0.64rem; font-weight: 600; color: #9A8FB0; }
+.cs-foot a { color: #8549D6; font-weight: 800; text-decoration: underline; }
+
+/* Indikator "sedang menulis" (hanya opacity, ringan di HP) */
+.cs-typing .cs-bubble { display: flex; align-items: center; gap: 0.22rem; }
+.cs-dot-anim { width: 0.34rem; height: 0.34rem; border-radius: 999px; background: var(--cs-muted); animation: csBlink 0.9s infinite ease-in-out; }
+.cs-dot-anim:nth-child(2) { animation-delay: 0.15s; }
+.cs-dot-anim:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes csBlink {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 1; }
+}
+
+/* Class .hidden dari Tailwind tetap berlaku untuk bagian widget ini */
+.cs-chat.hidden,
+.cs-launcher.hidden,
+.cs-fab.hidden { display: none; }
+
+@media (max-width: 639px) {
+    .cs-widget { right: 0.75rem; bottom: 0.75rem; max-width: calc(100vw - 1.5rem); }
+    .cs-chat { width: calc(100vw - 1.5rem); max-height: calc(100vh - 6rem); }
+    .cs-channel-icon { width: 2.85rem; height: 2.85rem; }
+    .cs-fab-light { width: 3rem; height: 3rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cs-chat { animation: none; }
+    .cs-channel,
+    .cs-topic,
+    .cs-send { transition: none; }
+    .cs-dot-anim { animation: none; opacity: 0.6; }
+}
