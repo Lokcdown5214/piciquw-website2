@@ -3630,7 +3630,9 @@ function setCustomerAuthMode(mode) {
         ? 'Gratis — pesananmu otomatis tersimpan'
         : 'Pantau semua pesananmu di satu tempat';
     document.getElementById('customer-name-wrap').classList.toggle('hidden', !isRegister);
-    document.getElementById('customer-name-input').required = isRegister;
+    document.getElementById('customer-line-wrap').classList.toggle('hidden', !isRegister);
+    // Nama panggilan boleh kosong asalkan ID LINE diisi (dicek saat submit).
+    document.getElementById('customer-name-input').required = false;
     document.getElementById('customer-auth-submit').textContent = isRegister ? 'Daftar Sekarang' : 'Masuk';
     document.getElementById('customer-auth-error').classList.add('hidden');
 
@@ -3664,6 +3666,7 @@ async function handleCustomerAuth(e) {
 
     const isRegister = state.authMode === 'register';
     const name = document.getElementById('customer-name-input').value.trim();
+    const lineId = (document.getElementById('customer-line-input')?.value || '').trim();
     const email = document.getElementById('customer-email-input').value.trim();
     const password = document.getElementById('customer-password-input').value;
     const btn = document.getElementById('customer-auth-submit');
@@ -3674,13 +3677,16 @@ async function handleCustomerAuth(e) {
 
     try {
         if (isRegister) {
-            if (!name) throw new Error('Nama panggilan wajib diisi.');
+            // ID LINE yang diisi customer dipakai sebagai nama panggilan kalau
+            // kolom nama panggilan dikosongkan (tanda @ di depan dibuang).
+            const nickname = name || lineId.replace(/^@+/, '').trim();
+            if (!nickname) throw new Error('Isi nama panggilan atau ID LINE dulu ya.');
             if (password.length < 6) throw new Error('Password minimal 6 karakter.');
 
             const { data, error } = await sb.auth.signUp({
                 email,
                 password,
-                options: { data: { full_name: name } }
+                options: { data: { full_name: nickname, line_id: lineId } }
             });
             if (error) throw error;
 
@@ -6833,6 +6839,35 @@ async function loginWithGoogle() {
             errorBox.classList.remove('hidden');
         }
         showToast('Login Google belum tersedia.', 'error');
+    }
+}
+
+// ==================== LOGIN LINE ====================
+// LINE dipasang sebagai Custom OAuth/OIDC Provider di Supabase dengan
+// identifier `custom:line`. Selama provider itu belum dibuat/diaktifkan di
+// Dashboard, tombol ini menampilkan pesan bahwa login LINE belum tersedia.
+async function loginWithLine() {
+    if (!sb) return;
+
+    const errorBox = document.getElementById('customer-auth-error');
+    try {
+        const { error } = await sb.auth.signInWithOAuth({
+            provider: 'custom:line',
+            options: {
+                redirectTo: window.location.origin + window.location.pathname,
+                scopes: 'profile'
+            }
+        });
+        if (error) throw error;
+    } catch (err) {
+        const message = String(err?.message || err);
+        if (errorBox) {
+            errorBox.textContent = /provider|not enabled|unsupported/i.test(message)
+                ? 'Login LINE belum diaktifkan admin (Supabase > Authentication > Providers > custom:line).'
+                : 'Gagal membuka login LINE: ' + message;
+            errorBox.classList.remove('hidden');
+        }
+        showToast('Login LINE belum tersedia.', 'error');
     }
 }
 
