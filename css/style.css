@@ -452,6 +452,19 @@ img[data-logo-state="failed"] + .logo-fallback { display: flex; }
 .cs-suggest .cs-topic { flex-direction: row; align-items: center; gap: 0.5rem; padding: 0.55rem 0.7rem; }
 .cs-suggest .cs-topic-title { font-size: 0.75rem; }
 
+/* Saran "Tanya admin" berupa tautan langsung ke LINE */
+.cs-topic-link {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    text-decoration: none;
+    color: #6D35B8;
+}
+
+.cs-topic-link:hover { border-color: rgba(184, 137, 248, 0.7); }
+
+.cs-topic-link i { flex-shrink: 0; }
+
 .cs-chat-form {
     display: flex;
     align-items: center;

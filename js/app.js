@@ -182,6 +182,7 @@ function updateNavLayout() {
 // tanpa API berbayar, dan tetap jalan walau koneksi lambat.
 // "Tanya Admin" langsung membuka LINE admin.
 const CS_HIDDEN_KEY = 'piciquw-cs-hidden';
+const CS_ADMIN_URL = 'https://line.me/ti/p/xB6NJvKz2t';
 
 // Kata yang terlalu umum, tidak dipakai untuk mencocokkan pertanyaan.
 const CS_STOPWORDS = new Set([
@@ -274,7 +275,7 @@ const CS_KNOWLEDGE = [
         desc: 'LINE @piciquw',
         icon: 'headset',
         keywords: ['admin', 'line', 'kontak', 'hubungi', 'cs', 'customer service', 'manusia', 'orang', 'wa', 'whatsapp', 'nomor'],
-        answer: 'Admin PICIQUW aktif di <strong>LINE @piciquw</strong>. Klik tombol <strong>Tanya Admin</strong> di kanan bawah untuk langsung membuka chat, atau ketik pertanyaanmu di sini dulu ya.'
+        answer: 'Admin PICIQUW aktif di <strong>LINE @piciquw</strong>. Klik <a href="https://line.me/ti/p/xB6NJvKz2t" target="_blank" rel="noopener noreferrer">di sini</a> untuk langsung membuka chat admin, atau klik tombol <strong>Tanya Admin</strong> di kanan bawah.'
     }
 ];
 
@@ -440,10 +441,13 @@ function csSuggest(ids) {
 
     const wrap = document.createElement('div');
     wrap.className = 'cs-suggest';
-    wrap.innerHTML = items.map(item =>
-        `<button type="button" class="cs-topic" data-cs-ask="${escapeHtml(item.id)}"><span class="cs-topic-title">${escapeHtml(item.title)}</span></button>`
+    // "Tanya admin" langsung membuka LINE admin, bukan jawaban teks lagi.
+    wrap.innerHTML = items.map(item => item.id === 'admin'
+        ? `<a class="cs-topic cs-topic-link" href="${CS_ADMIN_URL}" target="_blank" rel="noopener noreferrer"><span class="cs-topic-title">Tanya admin</span><i data-lucide="external-link" class="w-3.5 h-3.5"></i></a>`
+        : `<button type="button" class="cs-topic" data-cs-ask="${escapeHtml(item.id)}"><span class="cs-topic-title">${escapeHtml(item.title)}</span></button>`
     ).join('');
     body.appendChild(wrap);
+    if (window.lucide) lucide.createIcons();
     csScrollToBottom();
 }
 
