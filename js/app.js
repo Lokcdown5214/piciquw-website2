@@ -3677,8 +3677,10 @@ async function handleCustomerAuth(e) {
 
     try {
         if (isRegister) {
-            // ID LINE yang diisi customer dipakai sebagai nama panggilan kalau
-            // kolom nama panggilan dikosongkan (tanda @ di depan dibuang).
+            // ID LINE wajib diisi: dipakai admin untuk menghubungi customer dan
+            // jadi nama panggilan kalau kolom nama panggilan dikosongkan
+            // (tanda @ di depan dibuang).
+            if (!lineId) throw new Error('ID LINE wajib diisi.');
             const nickname = name || lineId.replace(/^@+/, '').trim();
             if (!nickname) throw new Error('Isi nama panggilan atau ID LINE dulu ya.');
             if (password.length < 6) throw new Error('Password minimal 6 karakter.');
