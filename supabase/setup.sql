@@ -2000,7 +2000,9 @@ create index if not exists invoices_proof_hash_idx on public.invoices (proof_has
 create table if not exists public.reviews (
     id            uuid primary key default gen_random_uuid(),
     product_id    uuid references public.products (id) on delete set null,
-    invoice_code  text not null default '',        -- "" untuk testimoni manual admin
+    -- Disimpan sebagai id (bukan kode tagihan): baris ulasan bisa dibaca publik, sedangkan
+    -- kode tagihan adalah "kunci" untuk membuka detail & bukti bayar customer.
+    invoice_id    uuid references public.invoices (id) on delete cascade,   -- NULL untuk testimoni manual admin
     user_id       uuid references auth.users (id) on delete set null,
     reviewer_name text not null default '',
     rating        smallint not null default 5 check (rating between 1 and 5),
@@ -2011,9 +2013,9 @@ create table if not exists public.reviews (
     created_at    timestamptz not null default now()
 );
 
--- Satu tagihan hanya boleh diulas sekali (testimoni manual dengan kode kosong tidak dibatasi).
+-- Satu tagihan hanya boleh diulas sekali (testimoni manual tanpa tagihan tidak dibatasi).
 create unique index if not exists reviews_invoice_unique_idx
-    on public.reviews (invoice_code) where invoice_code <> '';
+    on public.reviews (invoice_id) where invoice_id is not null;
 create index if not exists reviews_created_idx on public.reviews (created_at desc);
 create index if not exists reviews_product_idx on public.reviews (product_id);
 
@@ -2106,7 +2108,7 @@ begin
         raise exception 'Ulasan bisa dikirim setelah pembayaran dikonfirmasi Lunas.' using errcode = 'P0001';
     end if;
 
-    if exists (select 1 from public.reviews r where r.invoice_code = v_code) then
+    if exists (select 1 from public.reviews r where r.invoice_id = v_inv.id) then
         raise exception 'Ulasan untuk pesanan ini sudah dikirim. Terima kasih!' using errcode = 'P0001';
     end if;
 
@@ -2122,8 +2124,8 @@ begin
        and oi.product_id is not null
      limit 1;
 
-    insert into public.reviews (product_id, invoice_code, user_id, reviewer_name, rating, comment, photo_url, is_published, source)
-    values (v_pid, v_code, v_uid, left(v_name, 60),
+    insert into public.reviews (product_id, invoice_id, user_id, reviewer_name, rating, comment, photo_url, is_published, source)
+    values (v_pid, v_inv.id, v_uid, left(v_name, 60),
             greatest(1, least(5, coalesce(p_rating, 5))),
             left(btrim(coalesce(p_comment, '')), 600),
             nullif(v_photo, ''),

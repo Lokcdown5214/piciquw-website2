@@ -5755,7 +5755,7 @@ function renderTestimonials() {
                     <div class="min-w-0 flex-1">
                         <p class="text-xs font-extrabold text-slate-800 truncate">${escapeHtml(r.reviewer_name || 'Pembeli')} <span class="text-[10px] font-bold text-slate-400">${reviewStarsHtml(r.rating)}</span></p>
                         <p class="text-[11px] text-slate-500 leading-snug line-clamp-2">${escapeHtml(r.comment)}</p>
-                        <p class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(r.source === 'admin' ? 'Ditambah admin' : 'Ulasan customer')}${r.is_published === false ? ' • draf' : ''}${r.invoice_code ? ' • ' + escapeHtml(r.invoice_code) : ''}${r.photo_url ? ' • <span class="text-tosca-600 font-bold">📷 ada foto</span>' : ''}</p>
+                        <p class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(r.source === 'admin' ? 'Ditambah admin' : 'Ulasan customer')}${r.is_published === false ? ' • draf' : ''}${r.photo_url ? ' • <span class="text-tosca-600 font-bold">📷 ada foto</span>' : ''}</p>
                     </div>
                     <div class="flex flex-col gap-1 shrink-0">
                         <button type="button" onclick="toggleReviewPublished('${escapeHtml(r.id)}', ${r.is_published === false})" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600">${r.is_published === false ? 'Terbitkan' : 'Sembunyikan'}</button>
@@ -5894,7 +5894,6 @@ async function handleSaveReview(e) {
 
             const { error } = await sb.from('reviews').insert({
                 product_id: document.getElementById('review-product-input').value || null,
-                invoice_code: '',
                 reviewer_name: name.slice(0, 60),
                 rating,
                 comment: comment.slice(0, 600),
