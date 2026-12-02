@@ -117,6 +117,14 @@
         </svg>
     </div>
 
+    <!-- Banner pengumuman (diatur admin lewat Dashboard) -->
+    <div id="site-announcement" class="hidden bg-gradient-to-r from-orange-500 via-rose-500 to-lilac-600 text-white shadow-sm sticky top-0 z-30"></div>
+
+    <!-- Tombol LINE mengambang (khusus layar HP) -->
+    <a href="https://line.me/ti/p/xB6NJvKz2t" target="_blank" rel="noopener noreferrer" aria-label="Chat admin via LINE" class="sm:hidden fixed bottom-4 right-4 z-40 w-14 h-14 rounded-full bg-[#06C755] text-white shadow-xl flex items-center justify-center">
+        <i data-lucide="message-circle" class="w-6 h-6"></i>
+    </a>
+
     <!-- Toast Notification Container -->
     <div id="toast-container" class="fixed top-4 right-4 left-4 sm:left-auto sm:right-5 z-50 flex flex-col items-end gap-2.5 sm:max-w-xs pointer-events-none"></div>
 
@@ -560,6 +568,23 @@
                 </p>
             </div>
 
+            <!-- Cari tagihan lama tanpa akun (nama + kontak harus cocok) -->
+            <div class="clean-card rounded-3xl p-5 sm:p-6 space-y-3">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h2 class="font-display font-black text-base text-slate-800">Lupa kode tagihan lama?</h2>
+                        <p class="text-[11px] sm:text-xs text-slate-500 font-medium mt-0.5">Pesanan sebelum punya akun bisa dicari pakai nama panggilan + kontak yang dulu dipakai.</p>
+                    </div>
+                    <span class="text-2xl">🔎</span>
+                </div>
+                <form onsubmit="searchGuestInvoices(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input type="text" id="guest-invoice-name" maxlength="60" placeholder="Nama panggilan saat memesan" class="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-400 outline-none text-xs sm:text-sm font-bold text-slate-800">
+                    <input type="text" id="guest-invoice-contact" maxlength="80" placeholder="Kontak LINE/WhatsApp saat memesan" class="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-400 outline-none text-xs sm:text-sm font-bold text-slate-800">
+                    <button type="submit" id="guest-invoice-search-btn" class="sm:col-span-2 py-2.5 rounded-2xl bg-lilac-500 hover:bg-lilac-600 text-white text-xs font-extrabold transition">Cari Tagihan</button>
+                </form>
+                <div id="guest-invoice-results" class="hidden space-y-2"></div>
+            </div>
+
             <!-- ADMIN INVOICE MANAGEMENT PANEL -->
             <div id="admin-billing-panel" class="hidden space-y-5 sm:space-y-6">
                 <div class="clean-card rounded-3xl p-5 sm:p-6 border-2 border-dashed border-lilac-400">
@@ -695,6 +720,27 @@
 
                     <!-- Linimasa pesanan: bisa dicek siapa pun yang punya kode tagihan (tanpa login) -->
                     <div id="inv-timeline" class="hidden"></div>
+
+                    <!-- Foto bukti pengemasan dari admin -->
+                    <div id="inv-packing-photo" class="hidden p-3.5 sm:p-4 rounded-2xl bg-orange-50 border border-orange-200 items-center gap-3">
+                        <img id="inv-packing-photo-img" alt="Foto paket" class="w-16 h-16 rounded-xl object-cover border border-orange-200 shrink-0">
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs font-extrabold text-orange-800">Foto paketmu sudah disiapkan admin 📦</p>
+                            <p class="text-[11px] text-orange-700/80 leading-snug">Barang sudah dikemas sebelum dikirim. Klik untuk memperbesar.</p>
+                        </div>
+                        <button type="button" id="inv-packing-photo-view" class="px-3 py-1.5 rounded-xl bg-white border border-orange-300 text-orange-700 text-[11px] font-extrabold shrink-0">Lihat</button>
+                    </div>
+
+                    <!-- Langganan kabar status via bot Telegram -->
+                    <div id="inv-telegram-box" class="hidden p-4 sm:p-5 rounded-2xl bg-sky-50 border border-sky-200 space-y-2">
+                        <p class="text-xs font-extrabold text-sky-800 flex items-center gap-1.5">🔔 Mau dikabari otomatis saat status pesanan berubah?</p>
+                        <p class="text-[11px] text-slate-600 leading-relaxed">Buka bot Telegram <strong>@piciquw_notif_bot</strong>, kirim perintah di bawah, lalu kabar (lunas, dikemas, dikirim, resi) datang sendiri tanpa perlu buka situs.</p>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <code id="inv-telegram-command" class="px-2.5 py-1.5 rounded-lg bg-white border border-sky-200 text-[11px] font-bold text-slate-700">/start PCQ-0000</code>
+                            <button type="button" id="inv-telegram-copy" class="px-2.5 py-1.5 rounded-lg bg-white border border-sky-300 text-sky-700 text-[11px] font-extrabold">Salin</button>
+                            <a id="inv-telegram-link" href="https://t.me/piciquw_notif_bot" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-[11px] font-extrabold">Buka bot</a>
+                        </div>
+                    </div>
 
                     <div id="inv-res-note-box" class="hidden p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-sm sm:text-base text-amber-950 leading-relaxed">
                         <strong class="font-black uppercase tracking-wide text-amber-800 block text-xs mb-1">📌 Catatan Admin:</strong>
@@ -1084,6 +1130,9 @@
                     <i data-lucide="shopping-cart" class="w-4 h-4"></i> Keranjang
                     <span id="market-cart-count" class="hidden absolute -top-2 -right-2 min-w-5 h-5 px-1 rounded-full bg-orange-500 text-white text-[10px] font-black items-center justify-center">0</span>
                 </button>
+                <button type="button" id="market-wishlist-btn" onclick="setWishlistOnly(!state.marketWishlistOnly)" class="px-4 py-2.5 rounded-2xl bg-white border-2 border-rose-200 hover:bg-rose-50 text-rose-600 text-xs font-extrabold flex items-center gap-1.5 transition shrink-0">
+                    <i data-lucide="heart" class="w-4 h-4"></i> Disimpan (0)
+                </button>
             </div>
 
             <!-- Panel Admin: kelola produk -->
@@ -1207,6 +1256,25 @@
                     </button>
                 </div>
                 <div id="dash-review-list" class="space-y-2 mt-3"></div>
+            </div>
+
+            <div class="clean-card rounded-3xl p-4 sm:p-5 space-y-3">
+                <div>
+                    <h2 class="font-display font-black text-base text-slate-800">Banner Pengumuman</h2>
+                    <p class="text-[11px] text-slate-400 font-medium mt-0.5">Tampil di paling atas semua halaman. Cocok untuk info PO ditutup, libur kirim, atau promo.</p>
+                </div>
+                <form onsubmit="handleSaveAnnouncement(event)" class="space-y-2.5">
+                    <input type="text" id="announcement-message" maxlength="200" placeholder="Contoh: PO batch KR ditutup 10 Des — buruan checkout!" class="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-xs sm:text-sm font-bold text-slate-800">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input type="url" id="announcement-link" placeholder="Link tujuan (opsional)" class="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-xs font-medium text-slate-700">
+                        <input type="text" id="announcement-link-label" maxlength="30" placeholder="Teks tombol (opsional)" class="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-xs font-bold text-slate-700">
+                    </div>
+                    <label class="flex items-center gap-2 text-xs font-bold text-slate-600">
+                        <input type="checkbox" id="announcement-active" class="w-4 h-4 accent-orange-500">
+                        Tampilkan banner di situs
+                    </label>
+                    <button type="submit" class="px-4 py-2.5 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold transition">Simpan Pengumuman</button>
+                </form>
             </div>
 
             <div class="clean-card rounded-3xl p-4 sm:p-5">
@@ -1386,6 +1454,30 @@
                 <div id="qna-accordion-list" class="space-y-2.5"></div>
             </div>
 
+            <!-- Kebijakan pembatalan, refund & penitipan (versi publik) -->
+            <div class="clean-card rounded-3xl p-5 sm:p-7 space-y-3">
+                <div>
+                    <h2 class="font-display text-xl sm:text-2xl font-black text-slate-800">Kebijakan Pembatalan, Refund &amp; Penitipan</h2>
+                    <p class="text-xs sm:text-sm text-slate-500 mt-1">Ringkasan aturan yang berlaku untuk semua pesanan PICIQUW.</p>
+                </div>
+                <details class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200" open>
+                    <summary class="text-xs sm:text-sm font-extrabold text-slate-800 cursor-pointer">Kapan pesanan bisa dibatalkan?</summary>
+                    <p class="text-xs sm:text-sm text-slate-600 leading-relaxed mt-2">Pesanan marketplace bisa dibatalkan sendiri lewat halaman <strong>Pesanan Saya</strong> selama statusnya masih <strong>Belum Bayar</strong> atau <strong>Bukti Ditolak</strong>. Setelah bukti bayar dikirim dan diverifikasi, pembatalan hanya bisa lewat admin (LINE). Pesanan yang tidak dibayar dalam batas waktu akan dibatalkan otomatis dan stoknya dikembalikan.</p>
+                </details>
+                <details class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                    <summary class="text-xs sm:text-sm font-extrabold text-slate-800 cursor-pointer">Bagaimana kalau barang rusak atau tidak sesuai?</summary>
+                    <p class="text-xs sm:text-sm text-slate-600 leading-relaxed mt-2">Hubungi LINE Admin maksimal <strong>2 x 24 jam</strong> setelah paket diterima, sertakan foto/video unboxing dan kode tagihan. Barang wajib dalam kondisi belum dipakai dan kemasan lengkap.</p>
+                </details>
+                <details class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                    <summary class="text-xs sm:text-sm font-extrabold text-slate-800 cursor-pointer">Bagaimana proses refund-nya?</summary>
+                    <p class="text-xs sm:text-sm text-slate-600 leading-relaxed mt-2">Setelah klaim disetujui, refund dikembalikan ke rekening/e-wallet pengirim dalam <strong>3–7 hari kerja</strong>. Biaya pengiriman dan kode unik tidak dikembalikan, kecuali kesalahan dari pihak PICIQUW. Semua refund dicatat pada log admin.</p>
+                </details>
+                <details class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                    <summary class="text-xs sm:text-sm font-extrabold text-slate-800 cursor-pointer">Apa itu opsi Ditimbun?</summary>
+                    <p class="text-xs sm:text-sm text-slate-600 leading-relaxed mt-2">Barang yang sudah lunas disimpan admin lebih dulu dan digabung dengan pengiriman berikutnya. Barang ditimbun tidak dikenakan biaya simpan untuk 30 hari pertama; setelah itu admin bisa meminta biaya penitipan. Barang titipan dapat dikirim kapan saja dengan menghubungi LINE.</p>
+                </details>
+            </div>
+
             <!-- 2. Contact Person & Sosial Media PICIQUW (LINE & X) -->
             <div class="max-w-3xl mx-auto clean-card rounded-3xl p-5 sm:p-6 bg-gradient-to-br from-white via-lilac-50/40 to-tosca-50/40 space-y-4">
                 <div class="space-y-0.5">
@@ -1460,6 +1552,13 @@
             <div class="flex gap-1.5 p-1 rounded-2xl bg-slate-100 mb-4">
                 <button type="button" id="customer-tab-login" onclick="setCustomerAuthMode('login')" class="flex-1 py-2 rounded-xl text-xs font-extrabold bg-white text-slate-800 shadow-sm transition">Masuk</button>
                 <button type="button" id="customer-tab-register" onclick="setCustomerAuthMode('register')" class="flex-1 py-2 rounded-xl text-xs font-bold text-slate-500 hover:text-slate-700 transition">Daftar</button>
+            </div>
+
+            <button type="button" onclick="loginWithGoogle()" class="w-full mb-3 py-3 rounded-2xl bg-white border-2 border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-extrabold flex items-center justify-center gap-2 transition">
+                <span class="font-black text-base text-[#4285F4]">G</span> Masuk dengan Google
+            </button>
+            <div class="flex items-center gap-2 mb-3 text-[10px] font-bold text-slate-400">
+                <span class="flex-1 h-px bg-slate-200"></span> atau pakai email <span class="flex-1 h-px bg-slate-200"></span>
             </div>
 
             <form id="customer-auth-form" onsubmit="handleCustomerAuth(event)" class="space-y-3.5">
@@ -2294,6 +2393,12 @@
                     </div>
                 </div>
 
+                <div>
+                    <label for="inv-contact-input" class="block text-xs font-bold text-slate-600 mb-1.5">Kontak Customer (LINE / WhatsApp, opsional)</label>
+                    <input type="text" id="inv-contact-input" maxlength="80" placeholder="Contoh: @nisa_kr atau 0812xxxxxxx" class="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs sm:text-sm font-bold text-slate-800">
+                    <p class="text-[11px] text-slate-400 mt-1">Dipakai fitur "Lupa kode tagihan": customer mencari pakai nama + kontak ini.</p>
+                </div>
+
                 <div class="p-3.5 rounded-2xl bg-lilac-50/60 border border-lilac-200 space-y-1.5">
                     <label for="inv-customer-email-input" class="block text-xs font-extrabold text-lilac-700">Hubungkan ke Akun Customer (opsional)</label>
                     <input type="hidden" id="inv-customer-user-id">
@@ -2721,6 +2826,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=36" defer></script>
+    <script src="js/app.js?v=37" defer></script>
 </body>
 </html>

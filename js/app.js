@@ -47,6 +47,10 @@ let state = {
     voucherStats: {},
     reviews: [],              // testimoni/ulasan produk (customer & manual admin)
     invoiceCustomerCleared: false,   // admin menekan "Lepas" pada tautan akun tagihan
+    announcement: null,              // banner pengumuman dari admin
+    wishlist: [],                    // produk yang disimpan customer
+    marketWishlistOnly: false,       // filter marketplace: hanya produk disimpan
+    guestInvoices: [],               // hasil pencarian tagihan lama tanpa akun
     restockRequests: [],
     // Sengaja kosong: kalau data payment_settings gagal dimuat, customer tidak boleh
     // melihat nomor rekening karangan. UI menampilkan pesan "hubungi admin" saja.
@@ -370,6 +374,14 @@ async function fetchAllData() {
             console.warn('Gagal memuat testimoni:', reviewsErr?.message || reviewsErr);
         }
 
+        // Banner pengumuman (non-fatal: tabel mungkin belum ada di database lama).
+        try {
+            const annRes = await sb.from('site_announcement').select('*').eq('id', 1).maybeSingle();
+            if (!annRes.error) state.announcement = annRes.data || null;
+        } catch (annErr) {
+            console.warn('Gagal memuat pengumuman:', annErr?.message || annErr);
+        }
+
         if (state.user) {
             state.invoices = await fetchAllInvoicesPaged();
             await fetchAdminExtras();
@@ -379,6 +391,12 @@ async function fetchAllData() {
             state.profile = await fetchMyProfile();
             if (state.profile?.full_name) state.customer.name = state.profile.full_name;
             state.myInvoices = await fetchMyInvoices();
+            try {
+                const wishRes = await sb.from('wishlists').select('product_id').eq('user_id', state.customer.id);
+                if (!wishRes.error) state.wishlist = (wishRes.data || []).map(row => row.product_id);
+            } catch (wishErr) {
+                console.warn('Gagal memuat daftar simpanan:', wishErr?.message || wishErr);
+            }
         } else {
             state.profile = null;
         }
@@ -1269,6 +1287,7 @@ function renderDashboard() {
 
     renderCustomerList();
     loadOrderCronStatus();
+    fillAnnouncementForm();
 
     lucide.createIcons();
 }
@@ -1283,11 +1302,13 @@ function renderAll() {
     renderBatches();
     renderAdminInvoices();
     renderMarketplace();
+    syncWishlistButton();
     renderQnaPills();
     renderDashboard();
     renderAccountUI();
     renderOrdersPage();
     renderTestimonials();
+    renderSiteAnnouncement();
     renderAuditLog();
     lucide.createIcons();
 }
@@ -1856,6 +1877,7 @@ async function renderCustomerInvoiceResult() {
     }
 
     renderInvoiceTimeline(inv);
+    renderInvoiceExtras(inv);
     lucide.createIcons();
 }
 
@@ -2183,6 +2205,11 @@ function renderAdminInvoices() {
                         <select onchange="updateInvoiceShipping('${inv.id}', this.value)" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold">
                             ${['', 'Dikemas', 'Dikirim', 'Selesai'].map(s => `<option value="${s}" ${(inv.shipping_status || '') === s ? 'selected' : ''}>${s || 'Belum diproses'}</option>`).join('')}
                         </select>
+                        <label class="ml-auto px-2 py-1 rounded-lg bg-orange-50 border border-orange-200 text-orange-700 text-[10px] font-extrabold cursor-pointer shrink-0">
+                            ${inv.packing_photo_url ? 'Ganti foto paket' : 'Upload foto paket'}
+                            <input type="file" accept="image/*" class="hidden" onchange="uploadPackingPhoto('${inv.id}', this)">
+                        </label>
+                        ${inv.packing_photo_url ? `<button type="button" onclick="openImageLightbox('${escapeHtml(inv.packing_photo_url)}', 'Foto paket ${escapeHtml(inv.invoice_code)}')" class="p-1.5 rounded-lg bg-tosca-50 text-tosca-700 shrink-0" title="Lihat foto paket"><i data-lucide="image" class="w-3.5 h-3.5"></i></button>` : ''}
                     </div>` : ''}
                     ${inv.proof_note ? `<div class="text-[11px] text-slate-500 italic">Catatan pengirim: "${escapeHtml(inv.proof_note)}"</div>` : ''}
                     ${(inv.paid_at_server || inv.paid_at) ? `<div class="text-[11px] text-tosca-600 font-bold flex items-center gap-1">
@@ -2824,6 +2851,8 @@ function openInvoiceModal() {
     generateRandomInvoiceCode();
     renderInvoiceCustomerOptions('');
     document.getElementById('inv-customer-input').value = '';
+    const newContactInput = document.getElementById('inv-contact-input');
+    if (newContactInput) newContactInput.value = '';
     document.getElementById('inv-batch-input').value = '';
     document.getElementById('inv-amount-input').value = '';
     document.getElementById('inv-status-input').value = 'Belum Bayar';
@@ -2844,6 +2873,8 @@ function openEditInvoiceModal(id) {
     document.getElementById('edit-invoice-id').value = inv.id;
     document.getElementById('inv-code-input').value = inv.invoice_code;
     document.getElementById('inv-customer-input').value = inv.customer_name || '';
+    const editContactInput = document.getElementById('inv-contact-input');
+    if (editContactInput) editContactInput.value = inv.customer_contact || '';
     renderInvoiceCustomerOptions(inv.user_id || '');
     document.getElementById('inv-batch-input').value = inv.batch_info || '';
     document.getElementById('inv-amount-input').value = inv.amount || 0;
@@ -2881,6 +2912,7 @@ async function handleSaveInvoice(e) {
         shopee_link: rawShopee ? normalizeUrl(rawShopee) : '',
         admin_note: document.getElementById('inv-note-input').value.trim(),
         tracking_number: document.getElementById('inv-tracking-input').value.trim(),
+        customer_contact: (document.getElementById('inv-contact-input')?.value || '').trim(),
         delivery_option: deliveryOption
     };
 
@@ -3416,7 +3448,7 @@ function renderOrdersPage() {
                     <span class="shrink-0">${getInvoiceStatusBadgeHtml(inv.status)}</span>
                 </div>
                 <p class="text-xs text-slate-600 whitespace-pre-line leading-relaxed">${escapeHtml(inv.items_desc || '-')}</p>
-                ${tracking ? `<div class="flex items-center gap-1.5 text-[11px] text-slate-500"><i data-lucide="truck" class="w-3.5 h-3.5"></i> Resi: <span class="font-extrabold text-slate-700">${escapeHtml(tracking)}</span></div>` : ''}
+                ${tracking ? `<div class="flex items-center justify-between gap-2 text-[11px] text-slate-500"><span class="flex items-center gap-1.5 min-w-0"><i data-lucide="truck" class="w-3.5 h-3.5 shrink-0"></i> Resi: <span class="font-extrabold text-slate-700 truncate">${escapeHtml(tracking)}</span></span><a href="${escapeHtml(getCourierTrackingUrl(tracking))}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-tosca-50 border border-tosca-200 text-tosca-700 text-[10px] font-extrabold shrink-0">Lacak paket</a></div>` : ''}
                 ${(inv.shipping_status || '').trim() ? `<div class="flex items-center gap-1.5 text-[11px] font-extrabold text-tosca-700"><i data-lucide="package-check" class="w-3.5 h-3.5"></i> ${escapeHtml(inv.shipping_status)}</div>` : ''}
                 ${inv.status === 'Belum Bayar' ? `<p class="text-[11px] font-bold text-amber-600 leading-relaxed flex items-center gap-1.5"><i data-lucide="timer" class="w-3.5 h-3.5 shrink-0"></i><span data-order-expiry="${Number.isFinite(getOrderExpiryMs(inv)) ? getOrderExpiryMs(inv) : ''}">${escapeHtml(formatOrderExpiryText(getOrderExpiryMs(inv)))}</span></p>` : ''}
                 <div class="flex items-center justify-between gap-3 pt-2 border-t border-slate-100">
@@ -3983,6 +4015,12 @@ function getVisibleProducts() {
     const keyword = (state.marketSearch || '').trim().toLowerCase();
     let list = getMarketBaseProducts();
 
+    // Filter "Disimpan": hanya produk yang ada di wishlist akun yang login.
+    if (state.marketWishlistOnly) {
+        const saved = new Set(state.wishlist || []);
+        list = list.filter(p => saved.has(p.id));
+    }
+
     if (state.marketCategory !== 'ALL') {
         list = list.filter(p => (p.category || '').trim() === state.marketCategory);
     }
@@ -4063,6 +4101,11 @@ function marketCardHtml(product, compact = false) {
             ? `<span class="text-[11px] font-extrabold text-rose-500 shrink-0">Sold Out</span>`
             : `<button type="button" onclick="openCheckoutModal('${product.id}')" class="text-[11px] font-extrabold text-orange-600 hover:text-orange-700 shrink-0">Beli</button>`;
 
+    const wishlisted = (state.wishlist || []).includes(product.id);
+    const heartButton = state.user
+        ? ''
+        : `<button type="button" onclick="toggleWishlist('${product.id}')" title="${wishlisted ? 'Hapus dari simpanan' : 'Simpan produk'}" class="shrink-0 p-1 rounded-lg ${wishlisted ? 'text-rose-500 bg-rose-50' : 'text-slate-300 hover:text-rose-500'} transition"><i data-lucide="heart" class="w-3.5 h-3.5"></i></button>`;
+
     return `
         <div class="snap-start shrink-0 w-36 sm:w-44 clean-card rounded-2xl overflow-hidden flex flex-col">
             <div class="relative bg-lilac-50">
@@ -4077,7 +4120,10 @@ function marketCardHtml(product, compact = false) {
                         <span class="font-display font-black text-xs sm:text-sm text-orange-600">${formatRupiah(product.price)}</span>
                         ${hasDiscount ? `<span class="block text-[9px] sm:text-[10px] text-slate-400 line-through leading-none">${formatRupiah(originalPrice)}</span>` : ''}
                     </div>
-                    ${action}
+                    <div class="flex items-center gap-1 shrink-0">
+                        ${heartButton}
+                        ${action}
+                    </div>
                 </div>
                 <span class="text-[10px] text-slate-400 font-semibold">${sold} terjual${showStock && !soldOut ? ` · Stok ${stock}` : ''}</span>
             </div>
@@ -5995,7 +6041,7 @@ function renderInvoiceTimeline(inv) {
                         ${step.at ? `<p class="text-[10px] text-slate-400 mt-1 font-semibold">${escapeHtml(formatTimestampOrRaw(step.at, ''))}</p>` : ''}
                     </div>`).join('')}
             </div>
-            ${tracking ? `<p class="text-[11px] font-bold text-slate-500 flex items-center gap-1.5"><i data-lucide="truck" class="w-3.5 h-3.5"></i> Resi: <span class="text-slate-800">${escapeHtml(tracking)}</span></p>` : ''}
+            ${tracking ? `<div class="flex items-center justify-between gap-2"><p class="text-[11px] font-bold text-slate-500 flex items-center gap-1.5 min-w-0"><i data-lucide="truck" class="w-3.5 h-3.5 shrink-0"></i> Resi: <span class="text-slate-800 truncate">${escapeHtml(tracking)}</span></p><a href="${escapeHtml(getCourierTrackingUrl(tracking))}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-tosca-50 border border-tosca-200 text-tosca-700 text-[10px] font-extrabold shrink-0">Lacak paket</a></div>` : ''}
             ${!cancelled && inv.status === 'Lunas' && !ship ? '<p class="text-[11px] text-slate-400 font-semibold">Pesanan sudah dibayar dan menunggu diproses admin.</p>' : ''}
         </div>`;
 }
@@ -6106,6 +6152,282 @@ function remindInvoiceViaLine(code) {
     }
 
     showToast('LINE dibuka dengan pesan pengingat. Pilih chat customer lalu kirim.');
+}
+
+// ==================== BANNER PENGUMUMAN ====================
+function renderSiteAnnouncement() {
+    const bar = document.getElementById('site-announcement');
+    if (!bar) return;
+
+    const ann = state.announcement || {};
+    const message = (ann.message || '').trim();
+
+    if (ann.is_active !== true || !message) {
+        bar.classList.add('hidden');
+        bar.innerHTML = '';
+        return;
+    }
+
+    const link = safeHttpUrl(ann.link_url);
+    const label = (ann.link_label || '').trim() || 'Selengkapnya';
+
+    bar.classList.remove('hidden');
+    bar.innerHTML = '<div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 sm:px-5 py-2.5">'
+        + '<span class="flex items-start sm:items-center gap-2 min-w-0 text-xs sm:text-sm font-bold"><span class="shrink-0">📣</span><span class="min-w-0 break-words">' + escapeHtml(message) + '</span></span>'
+        + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer" class="shrink-0 self-start sm:self-auto px-3 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-[11px] font-extrabold">' + escapeHtml(label) + '</a>' : '')
+        + '</div>';
+}
+
+function fillAnnouncementForm() {
+    const messageEl = document.getElementById('announcement-message');
+    if (!messageEl || !state.user || document.activeElement === messageEl) return;
+
+    const ann = state.announcement || {};
+    messageEl.value = ann.message || '';
+
+    const linkEl = document.getElementById('announcement-link');
+    const labelEl = document.getElementById('announcement-link-label');
+    const activeEl = document.getElementById('announcement-active');
+
+    if (linkEl) linkEl.value = ann.link_url || '';
+    if (labelEl) labelEl.value = ann.link_label || '';
+    if (activeEl) activeEl.checked = ann.is_active === true;
+}
+
+async function handleSaveAnnouncement(e) {
+    e.preventDefault();
+    if (!state.user || !sb) return;
+
+    const payload = {
+        id: 1,
+        message: document.getElementById('announcement-message').value.trim().slice(0, 200),
+        link_url: document.getElementById('announcement-link').value.trim(),
+        link_label: document.getElementById('announcement-link-label').value.trim().slice(0, 30),
+        is_active: document.getElementById('announcement-active').checked,
+        updated_at: new Date().toISOString()
+    };
+
+    const { error } = await sb.from('site_announcement').upsert(payload);
+    if (error) {
+        showToast('Gagal menyimpan pengumuman.', 'error');
+        return;
+    }
+
+    state.announcement = payload;
+    renderSiteAnnouncement();
+    showToast(payload.is_active && payload.message ? 'Pengumuman tampil di situs.' : 'Pengumuman disimpan (nonaktif).');
+}
+
+// ==================== LACAK PAKET ====================
+function getCourierTrackingUrl(tracking) {
+    const awb = String(tracking || '').trim();
+    if (!awb) return 'https://www.google.com/search?q=lacak+paket';
+
+    const clean = awb.replace(/\s+/g, '').toUpperCase();
+    if (/^JP\d{8,}/.test(clean)) return 'https://www.jet.co.id/track?awb=' + encodeURIComponent(clean);
+    if (/^(CGK|JNE)/.test(clean)) return 'https://www.jne.co.id/tracking-package?awb=' + encodeURIComponent(clean);
+    if (/^(00\d{8,}|SICEPAT)/.test(clean)) return 'https://www.sicepat.com/checkAwb?awb=' + encodeURIComponent(clean);
+    if (/^1\d{10,}/.test(clean)) return 'https://anteraja.id/tracking?awb=' + encodeURIComponent(clean);
+    return 'https://www.google.com/search?q=' + encodeURIComponent('lacak paket ' + clean);
+}
+
+// ==================== WISHLIST / SIMPAN PRODUK ====================
+function isWishlisted(productId) {
+    return (state.wishlist || []).includes(productId);
+}
+
+async function toggleWishlist(productId) {
+    if (!sb) return;
+
+    if (!state.customer) {
+        showToast('Masuk akun dulu untuk menyimpan produk.', 'error');
+        openCustomerAuth('login');
+        return;
+    }
+
+    const saved = isWishlisted(productId);
+    const { error } = saved
+        ? await sb.from('wishlists').delete().eq('user_id', state.customer.id).eq('product_id', productId)
+        : await sb.from('wishlists').insert([{ user_id: state.customer.id, product_id: productId }]);
+
+    if (error) {
+        showToast('Gagal mengubah daftar simpanan.', 'error');
+        return;
+    }
+
+    state.wishlist = saved
+        ? state.wishlist.filter(id => id !== productId)
+        : [...state.wishlist, productId];
+
+    renderMarketplace();
+    showToast(saved ? 'Dihapus dari simpanan.' : 'Produk disimpan ❤');
+}
+
+function setWishlistOnly(enabled) {
+    state.marketWishlistOnly = Boolean(enabled);
+
+    if (state.marketWishlistOnly && !state.customer) {
+        state.marketWishlistOnly = false;
+        showToast('Masuk akun dulu untuk melihat produk yang disimpan.', 'error');
+        openCustomerAuth('login');
+        return;
+    }
+
+    syncWishlistButton();
+    renderMarketplace();
+}
+
+function syncWishlistButton() {
+    const btn = document.getElementById('market-wishlist-btn');
+    if (!btn) return;
+
+    const count = (state.wishlist || []).length;
+    btn.className = state.marketWishlistOnly
+        ? 'px-4 py-2.5 rounded-2xl bg-rose-500 text-white border-2 border-rose-500 text-xs font-extrabold flex items-center gap-1.5 transition shrink-0'
+        : 'px-4 py-2.5 rounded-2xl bg-white border-2 border-rose-200 hover:bg-rose-50 text-rose-600 text-xs font-extrabold flex items-center gap-1.5 transition shrink-0';
+    btn.innerHTML = '<i data-lucide="heart" class="w-4 h-4"></i> Disimpan (' + count + ')';
+    if (window.lucide) lucide.createIcons();
+}
+
+// ==================== LOGIN GOOGLE ====================
+async function loginWithGoogle() {
+    if (!sb) return;
+
+    const errorBox = document.getElementById('customer-auth-error');
+    try {
+        const { error } = await sb.auth.signInWithOAuth({
+            provider: 'google',
+            options: { redirectTo: window.location.origin + window.location.pathname }
+        });
+        if (error) throw error;
+    } catch (err) {
+        const message = String(err?.message || err);
+        if (errorBox) {
+            errorBox.textContent = message.toLowerCase().includes('provider')
+                ? 'Login Google belum diaktifkan admin (Supabase > Authentication > Providers > Google).'
+                : 'Gagal membuka login Google: ' + message;
+            errorBox.classList.remove('hidden');
+        }
+        showToast('Login Google belum tersedia.', 'error');
+    }
+}
+
+// ==================== CARI TAGIHAN LAMA TANPA AKUN ====================
+async function searchGuestInvoices(e) {
+    if (e) e.preventDefault();
+    if (!sb) return;
+
+    const name = (document.getElementById('guest-invoice-name')?.value || '').trim();
+    const contact = (document.getElementById('guest-invoice-contact')?.value || '').trim();
+    const resultBox = document.getElementById('guest-invoice-results');
+    const btn = document.getElementById('guest-invoice-search-btn');
+
+    if (!name || !contact) {
+        showToast('Isi nama panggilan dan kontak yang dipakai saat memesan.', 'error');
+        return;
+    }
+
+    if (btn) { btn.disabled = true; btn.textContent = 'Mencari...'; }
+    try {
+        const { data, error } = await sb.rpc('find_guest_invoices', { p_name: name, p_contact: contact });
+        if (error) throw error;
+
+        state.guestInvoices = Array.isArray(data) ? data : (data ? [data] : []);
+        if (!resultBox) return;
+
+        resultBox.classList.remove('hidden');
+        resultBox.innerHTML = state.guestInvoices.length === 0
+            ? '<p class="text-xs text-slate-500 font-semibold">Tidak ada tagihan yang cocok. Pastikan nama dan kontak sama persis seperti saat memesan, atau hubungi admin lewat LINE.</p>'
+            : state.guestInvoices.map(inv => '<div class="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">'
+                + '<div class="min-w-0"><p class="font-display font-black text-sm text-lilac-700 tracking-wider">' + escapeHtml(inv.invoice_code) + '</p>'
+                + '<p class="text-[11px] text-slate-500 font-semibold">' + escapeHtml(inv.batch_info || 'Pesanan PICIQUW') + ' • ' + formatRupiah(inv.amount) + ' • ' + escapeHtml(inv.status) + '</p></div>'
+                + '<button type="button" onclick="openInvoiceByCode(\'' + escapeHtml(inv.invoice_code) + '\')" class="px-3 py-1.5 rounded-xl bg-lilac-500 hover:bg-lilac-600 text-white text-[11px] font-extrabold shrink-0">Buka</button>'
+                + '</div>').join('');
+    } catch (err) {
+        if (resultBox) {
+            resultBox.classList.remove('hidden');
+            resultBox.innerHTML = '<p class="text-xs text-rose-600 font-bold">' + escapeHtml(err?.message || 'Gagal mencari tagihan.') + '</p>';
+        }
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Cari Tagihan'; }
+    }
+}
+
+function openInvoiceByCode(code) {
+    switchPage('billing');
+    const input = document.getElementById('customer-invoice-code');
+    if (input) input.value = code;
+    lookupInvoiceByCode(code);
+}
+
+// ==================== FOTO PAKET & KABAR TELEGRAM ====================
+function renderInvoiceExtras(inv) {
+    const packBox = document.getElementById('inv-packing-photo');
+    if (packBox) {
+        const photo = safeHttpUrl(inv.packing_photo_url);
+        if (photo) {
+            packBox.classList.remove('hidden');
+            const img = document.getElementById('inv-packing-photo-img');
+            if (img) img.src = photo;
+            const btn = document.getElementById('inv-packing-photo-view');
+            if (btn) btn.onclick = () => openImageLightbox(photo, 'Foto paket ' + inv.invoice_code);
+        } else {
+            packBox.classList.add('hidden');
+        }
+    }
+
+    const tgBox = document.getElementById('inv-telegram-box');
+    if (!tgBox || !inv.invoice_code) return;
+
+    const command = '/start ' + inv.invoice_code;
+    tgBox.classList.remove('hidden');
+
+    const codeEl = document.getElementById('inv-telegram-command');
+    if (codeEl) codeEl.textContent = command;
+
+    const linkEl = document.getElementById('inv-telegram-link');
+    if (linkEl) linkEl.href = 'https://t.me/piciquw_notif_bot?start=' + encodeURIComponent(inv.invoice_code);
+
+    const copyBtn = document.getElementById('inv-telegram-copy');
+    if (copyBtn) copyBtn.onclick = () => copyText(command, 'Perintah Telegram disalin — tempel di chat bot.');
+}
+
+async function uploadPackingPhoto(invoiceId, inputEl) {
+    const file = inputEl?.files?.[0];
+    if (!file || !sb || !state.user) return;
+
+    const inv = (state.invoices || []).find(row => row.id === invoiceId);
+    if (!inv) return;
+
+    inputEl.disabled = true;
+    showToast('Mengunggah foto paket...');
+
+    try {
+        const blob = await compressImageToBlob(file, 1100, 0.8);
+        const random = Array.from(crypto.getRandomValues(new Uint8Array(5)), b => b.toString(16).padStart(2, '0')).join('');
+        const path = 'packing/' + inv.invoice_code + '-' + Date.now() + '-' + random + '.jpg';
+
+        const { error: uploadErr } = await sb.storage
+            .from(STORAGE_BUCKET)
+            .upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+        if (uploadErr) throw uploadErr;
+
+        const { data: pub } = sb.storage.from(STORAGE_BUCKET).getPublicUrl(path);
+        const url = pub?.publicUrl || '';
+
+        const { error: updateErr } = await sb.from('invoices').update({ packing_photo_url: url }).eq('id', invoiceId);
+        if (updateErr) throw updateErr;
+
+        inv.packing_photo_url = url;
+        renderAdminInvoices();
+        showToast('Foto paket tersimpan — customer bisa melihatnya.');
+    } catch (err) {
+        console.error(err);
+        showToast(err?.message || 'Gagal mengunggah foto paket.', 'error');
+    } finally {
+        inputEl.disabled = false;
+        inputEl.value = '';
+    }
 }
 
 // PWA: cache aset statis supaya situs tetap terbuka saat sinyal jelek.

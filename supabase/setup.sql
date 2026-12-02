@@ -1157,8 +1157,8 @@ begin
     end loop;
     v_total := v_total + v_unique;
 
-    insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc, discount_amount, voucher_code, unique_code, user_id)
-    values (v_code, v_name, 'Marketplace', v_total, 'Belum Bayar', v_desc, v_discount, case when v_discount > 0 then v_voucher_code else '' end, v_unique, v_user);
+    insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc, discount_amount, voucher_code, unique_code, user_id, customer_contact)
+    values (v_code, v_name, 'Marketplace', v_total, 'Belum Bayar', v_desc, v_discount, case when v_discount > 0 then v_voucher_code else '' end, v_unique, v_user, v_contact);
 
     insert into public.order_items (invoice_code, product_id, variant_id, item_name, unit_price, qty)
     select v_code,
@@ -2204,4 +2204,170 @@ $$;
 
 -- Skrip lokal tetap butuh hak baca untuk tabel baru.
 grant select on public.reviews to service_role;
+
+
+-- =====================================================================
+-- 9. FITUR CUSTOMER TAMBAHAN
+--    - Kontak + foto bukti pengemasan pada tagihan
+--    - Langganan kabar status via Telegram (diisi scripts/telegram-bot.js)
+--    - Wishlist / simpan produk
+--    - Banner pengumuman yang diatur admin
+--    - Pencarian tagihan lama tanpa akun (nama + kontak harus cocok)
+-- =====================================================================
+
+alter table public.invoices add column if not exists customer_contact  text not null default '';
+alter table public.invoices add column if not exists packing_photo_url text;
+create index if not exists invoices_contact_idx on public.invoices (lower(customer_contact));
+
+-- 9b. Langganan kabar via Telegram. Baris ditulis oleh skrip bot (service role),
+--     bukan dari browser, supaya chat_id tidak bisa dipalsukan.
+create table if not exists public.telegram_links (
+    chat_id      text primary key,
+    user_id      uuid references auth.users (id) on delete set null,
+    username     text not null default '',
+    scope        text not null default 'all',     -- 'all' = semua pesanan akun, atau kode tagihan tertentu
+    is_active    boolean not null default true,
+    created_at   timestamptz not null default now(),
+    last_seen_at timestamptz not null default now()
+);
+create index if not exists telegram_links_user_idx on public.telegram_links (user_id);
+
+alter table public.telegram_links enable row level security;
+drop policy if exists "telegram_links_admin_baca" on public.telegram_links;
+create policy "telegram_links_admin_baca" on public.telegram_links
+    for select to authenticated using ((select public.is_admin()));
+grant select on public.telegram_links to authenticated, service_role;
+
+-- 9c. Wishlist customer (simpan produk)
+create table if not exists public.wishlists (
+    user_id    uuid not null references auth.users (id) on delete cascade,
+    product_id uuid not null references public.products (id) on delete cascade,
+    created_at timestamptz not null default now(),
+    primary key (user_id, product_id)
+);
+create index if not exists wishlists_user_idx on public.wishlists (user_id, created_at desc);
+
+alter table public.wishlists enable row level security;
+drop policy if exists "wishlists_baca_sendiri" on public.wishlists;
+create policy "wishlists_baca_sendiri" on public.wishlists
+    for select to authenticated
+    using (user_id = auth.uid() or (select public.is_admin()));
+drop policy if exists "wishlists_tambah_sendiri" on public.wishlists;
+create policy "wishlists_tambah_sendiri" on public.wishlists
+    for insert to authenticated with check (user_id = auth.uid());
+drop policy if exists "wishlists_hapus_sendiri" on public.wishlists;
+create policy "wishlists_hapus_sendiri" on public.wishlists
+    for delete to authenticated
+    using (user_id = auth.uid() or (select public.is_admin()));
+
+grant select, insert, delete on public.wishlists to authenticated;
+grant select on public.wishlists to service_role;
+
+-- 9d. Banner pengumuman (satu baris, diatur admin).
+create table if not exists public.site_announcement (
+    id         integer primary key default 1 check (id = 1),
+    message    text not null default '',
+    link_url   text not null default '',
+    link_label text not null default '',
+    is_active  boolean not null default false,
+    updated_at timestamptz not null default now()
+);
+insert into public.site_announcement (id) values (1) on conflict (id) do nothing;
+
+alter table public.site_announcement enable row level security;
+drop policy if exists "site_announcement_baca_publik" on public.site_announcement;
+create policy "site_announcement_baca_publik" on public.site_announcement
+    for select to anon, authenticated
+    using (is_active or (select public.is_admin()));
+drop policy if exists "site_announcement_admin_ubah" on public.site_announcement;
+create policy "site_announcement_admin_ubah" on public.site_announcement
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
+grant select on public.site_announcement to anon, authenticated;
+grant insert, update on public.site_announcement to authenticated;   -- dibatasi policy admin
+grant select on public.site_announcement to service_role;
+
+-- 9e. Cari tagihan lama tanpa akun: nama DAN kontak harus cocok persis.
+--     Dibatasi 8 percobaan salah per 10 menit per IP (lewat check_lookup_throttle).
+create or replace function public.find_guest_invoices(p_contact text, p_name text)
+returns table (
+    invoice_code text,
+    status       text,
+    amount       numeric,
+    created_at   timestamptz,
+    batch_info   text
+)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_name    text := lower(btrim(coalesce(p_name, '')));
+    v_contact text := lower(btrim(coalesce(p_contact, '')));
+    v_found   integer := 0;
+begin
+    if v_name = '' or v_contact = '' then
+        raise exception 'Nama dan kontak (LINE/WhatsApp) wajib diisi.' using errcode = 'P0001';
+    end if;
+
+    perform public.check_lookup_throttle();
+
+    return query
+        select i.invoice_code, i.status, i.amount, i.created_at, i.batch_info
+          from public.invoices i
+         where lower(btrim(i.customer_name)) = v_name
+           and lower(btrim(i.customer_contact)) = v_contact
+         order by i.created_at desc
+         limit 10;
+
+    get diagnostics v_found = row_count;
+
+    if v_found = 0 then
+        insert into public.invoice_lookup_misses (client_key) values (public.request_client_key());
+        delete from public.invoice_lookup_misses d where d.created_at < now() - interval '1 day';
+    end if;
+end;
+$$;
+
+revoke all on function public.find_guest_invoices(text, text) from public;
+grant execute on function public.find_guest_invoices(text, text) to anon, authenticated;
+
+-- 9f. Simpan kontak pemesan pada pesanan marketplace (dipakai pencarian tagihan lama).
+--     create_marketplace_order() didefinisikan di bagian 4, jadi ditimpa dengan versi
+--     yang juga mengisi kolom customer_contact.
+create or replace function public.set_invoice_customer_contact()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+    -- Marketplace: kontak sudah ditulis langsung oleh create_marketplace_order().
+    new.customer_contact := left(btrim(coalesce(new.customer_contact, '')), 80);
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_invoice_customer_contact on public.invoices;
+create trigger trg_invoice_customer_contact
+    before insert or update of customer_contact on public.invoices
+    for each row execute function public.set_invoice_customer_contact();
+
+-- 9g. Banner & wishlist ikut realtime.
+do $$
+declare
+    t text;
+begin
+    if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+        foreach t in array array['site_announcement', 'wishlists'] loop
+            if not exists (
+                select 1 from pg_publication_tables
+                 where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+            ) then
+                execute format('alter publication supabase_realtime add table public.%I', t);
+            end if;
+        end loop;
+    end if;
+end;
+$$;
 grant execute on function public.create_marketplace_order(jsonb, text, text, text, text) to anon;

@@ -10,6 +10,8 @@
     "backup:install": "bun run scripts/backup.js --install-task",
     "remind": "bun run scripts/remind-orders.js",
     "summary": "bun run scripts/daily-summary.js",
+    "bot": "bun run scripts/telegram-bot.js",
+    "bot:once": "bun run scripts/telegram-bot.js --once",
     "sitemap": "bun run scripts/gen-sitemap.js"
   },
   "devDependencies": {
