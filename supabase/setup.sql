@@ -1844,6 +1844,44 @@ $$;
 revoke all on function public.is_invoice_proof(text) from public;
 grant execute on function public.is_invoice_proof(text) to anon, authenticated;
 
+-- ==================== 10. KEBIJAKAN PEMBATALAN, REFUND & PENITIPAN (BISA DIEDIT ADMIN) ====================
+-- Teks yang tampil di halaman QnA & Kontak. Admin bisa mengubah pertanyaan/jawaban,
+-- menyembunyikan sementara, menambah kebijakan baru, atau menghapusnya dari Dashboard.
+create table if not exists public.site_policies (
+    id          serial primary key,
+    sort_order  integer not null default 0,
+    question    text not null,
+    answer      text not null,
+    is_active   boolean not null default true,
+    updated_at  timestamptz not null default now()
+);
+
+alter table public.site_policies enable row level security;
+
+drop policy if exists "site_policies_baca_publik" on public.site_policies;
+create policy "site_policies_baca_publik" on public.site_policies
+    for select to anon, authenticated using (true);
+
+drop policy if exists "site_policies_admin_ubah" on public.site_policies;
+create policy "site_policies_admin_ubah" on public.site_policies
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
+-- Isi awal dari teks kebijakan yang sudah ada (hanya kalau tabelnya masih kosong).
+insert into public.site_policies (sort_order, question, answer)
+select v.sort_order, v.question, v.answer
+  from (values
+        (1, 'Kapan pesanan bisa dibatalkan?',
+            'Pesanan marketplace bisa dibatalkan sendiri lewat halaman Pesanan Saya selama statusnya masih Belum Bayar atau Bukti Ditolak. Setelah bukti bayar dikirim dan diverifikasi, pembatalan hanya bisa lewat admin (LINE). Pesanan yang tidak dibayar dalam batas waktu akan dibatalkan otomatis dan stoknya dikembalikan.'),
+        (2, 'Bagaimana kalau barang rusak atau tidak sesuai?',
+            'Hubungi LINE Admin maksimal 2 x 24 jam setelah paket diterima, sertakan foto/video unboxing dan kode tagihan. Barang wajib dalam kondisi belum dipakai dan kemasan lengkap.'),
+        (3, 'Bagaimana proses refund-nya?',
+            'Setelah klaim disetujui, refund dikembalikan ke rekening/e-wallet pengirim dalam 3–7 hari kerja. Biaya pengiriman dan kode unik tidak dikembalikan, kecuali kesalahan dari pihak PICIQUW. Semua refund dicatat pada log admin.'),
+        (4, 'Apa itu opsi Ditimbun?',
+            'Barang yang sudah lunas disimpan admin lebih dulu dan digabung dengan pengiriman berikutnya. Barang ditimbun tidak dikenakan biaya simpan untuk 30 hari pertama; setelah itu admin bisa meminta biaya penitipan. Barang titipan dapat dikirim kapan saja dengan menghubungi LINE.')
+       ) as v(sort_order, question, answer)
+ where not exists (select 1 from public.site_policies);
+
 -- Customer: hanya boleh MENGUNGGAH file .jpg ke folder proofs/ pada bucket privat.
 create policy "piciquw_unggah_bukti_bayar" on storage.objects
     for insert to anon, authenticated

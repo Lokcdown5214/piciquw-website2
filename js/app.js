@@ -48,6 +48,7 @@ let state = {
     reviews: [],              // testimoni/ulasan produk (customer & manual admin)
     invoiceCustomerCleared: false,   // admin menekan "Lepas" pada tautan akun tagihan
     announcement: null,              // banner pengumuman dari admin
+    policies: [],                    // kebijakan pembatalan/refund dari admin
     wishlist: [],                    // produk yang disimpan customer
     marketWishlistOnly: false,       // filter marketplace: hanya produk disimpan
     guestInvoices: [],               // hasil pencarian tagihan lama tanpa akun
@@ -380,6 +381,14 @@ async function fetchAllData() {
             if (!annRes.error) state.announcement = annRes.data || null;
         } catch (annErr) {
             console.warn('Gagal memuat pengumuman:', annErr?.message || annErr);
+        }
+
+        // Kebijakan pembatalan/refund (non-fatal: tabel mungkin belum ada).
+        try {
+            const policyRes = await sb.from('site_policies').select('*').order('sort_order', { ascending: true });
+            if (!policyRes.error) state.policies = policyRes.data || [];
+        } catch (policyErr) {
+            console.warn('Gagal memuat kebijakan:', policyErr?.message || policyErr);
         }
 
         if (state.user) {
@@ -1310,6 +1319,8 @@ function renderAll() {
     renderOrdersPage();
     renderTestimonials();
     renderSiteAnnouncement();
+    renderHelpPolicies();
+    renderPolicyAdmin();
     renderAuditLog();
     lucide.createIcons();
 }
@@ -6495,6 +6506,148 @@ async function uploadPackingPhoto(invoiceId, inputEl) {
         inputEl.disabled = false;
         inputEl.value = '';
     }
+}
+
+// ==================== KEBIJAKAN PEMBATALAN, REFUND & PENITIPAN ====================
+// Isinya diatur admin dari Dashboard. Halaman QnA & Kontak menampilkannya sebagai accordion.
+function getActivePolicies() {
+    return (state.policies || []).filter(p =>
+        p && p.is_active !== false && String(p.question || '').trim() && String(p.answer || '').trim()
+    );
+}
+
+function renderHelpPolicies() {
+    const list = document.getElementById('help-policy-list');
+    const empty = document.getElementById('help-policy-empty');
+    if (!list) return;
+
+    const items = getActivePolicies();
+    if (!items.length) {
+        list.innerHTML = '';
+        if (empty) empty.classList.remove('hidden');
+        return;
+    }
+    if (empty) empty.classList.add('hidden');
+
+    list.innerHTML = items.map((policy, index) =>
+        '<details class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200"' + (index === 0 ? ' open' : '') + '>'
+        + '<summary class="text-xs sm:text-sm font-extrabold text-slate-800 cursor-pointer">' + escapeHtml(policy.question) + '</summary>'
+        + '<p class="text-xs sm:text-sm text-slate-600 leading-relaxed mt-2" style="white-space: pre-line">' + escapeHtml(policy.answer) + '</p>'
+        + '</details>'
+    ).join('');
+}
+
+function renderPolicyAdmin() {
+    const list = document.getElementById('dash-policy-list');
+    if (!list) return;
+
+    // Jangan hapus ketikan admin saat data lain ter-refresh (realtime).
+    if (document.activeElement && list.contains(document.activeElement)) return;
+
+    if (!state.user) {
+        list.innerHTML = '';
+        return;
+    }
+
+    const items = state.policies || [];
+    if (!items.length) {
+        list.innerHTML = '<p class="text-[11px] text-slate-400 font-semibold py-2">Belum ada kebijakan. Tambahkan lewat form di bawah (atau jalankan setup.sql untuk mengisi contoh awal).</p>';
+        return;
+    }
+
+    list.innerHTML = items.map(policy => {
+        const id = Number(policy.id);
+        return '<div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">'
+            + '<div class="flex items-center justify-between gap-2">'
+            + '<span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Urutan ' + escapeHtml(String(policy.sort_order ?? 0)) + '</span>'
+            + '<button type="button" onclick="deletePolicyItem(' + id + ')" class="text-[10px] font-extrabold text-rose-500 hover:text-rose-600 transition">Hapus</button>'
+            + '</div>'
+            + '<input type="text" id="policy-question-' + id + '" maxlength="120" value="' + escapeHtml(policy.question || '') + '" class="w-full px-3.5 py-2 rounded-xl bg-white border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs font-bold text-slate-800">'
+            + '<textarea id="policy-answer-' + id + '" rows="3" maxlength="800" class="w-full px-3.5 py-2 rounded-xl bg-white border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs text-slate-700 leading-relaxed">' + escapeHtml(policy.answer || '') + '</textarea>'
+            + '<div class="flex items-center justify-between gap-2">'
+            + '<label class="flex items-center gap-2 text-[10px] font-bold text-slate-500"><input type="checkbox" id="policy-active-' + id + '" class="w-3.5 h-3.5 accent-lilac-500"' + (policy.is_active !== false ? ' checked' : '') + '> Tampilkan</label>'
+            + '<button type="button" onclick="savePolicyItem(' + id + ')" class="px-3.5 py-2 rounded-xl bg-lilac-600 hover:bg-lilac-700 text-white text-[11px] font-extrabold transition">Simpan Perubahan</button>'
+            + '</div>'
+            + '</div>';
+    }).join('');
+}
+
+async function savePolicyItem(id) {
+    if (!sb || !state.user) return;
+
+    const questionEl = document.getElementById('policy-question-' + id);
+    const answerEl = document.getElementById('policy-answer-' + id);
+    const activeEl = document.getElementById('policy-active-' + id);
+    if (!questionEl || !answerEl) return;
+
+    const question = questionEl.value.trim().slice(0, 120);
+    const answer = answerEl.value.trim().slice(0, 800);
+    if (!question || !answer) {
+        showToast('Pertanyaan dan jawaban tidak boleh kosong.', 'error');
+        return;
+    }
+
+    const payload = {
+        question,
+        answer,
+        is_active: activeEl ? activeEl.checked : true,
+        updated_at: new Date().toISOString()
+    };
+
+    const { error } = await sb.from('site_policies').update(payload).eq('id', id);
+    if (error) {
+        showToast(error.message || 'Gagal menyimpan kebijakan.', 'error');
+        return;
+    }
+
+    const row = (state.policies || []).find(p => Number(p.id) === Number(id));
+    if (row) Object.assign(row, payload);
+    renderHelpPolicies();
+    renderPolicyAdmin();
+    showToast('Kebijakan diperbarui.');
+}
+
+async function addPolicyItem() {
+    if (!sb || !state.user) return;
+
+    const questionEl = document.getElementById('new-policy-question');
+    const answerEl = document.getElementById('new-policy-answer');
+    const question = (questionEl?.value || '').trim().slice(0, 120);
+    const answer = (answerEl?.value || '').trim().slice(0, 800);
+    if (!question || !answer) {
+        showToast('Isi pertanyaan dan jawaban dulu.', 'error');
+        return;
+    }
+
+    const sortOrder = (state.policies || []).reduce((max, p) => Math.max(max, Number(p.sort_order) || 0), 0) + 1;
+    const { data, error } = await sb.from('site_policies').insert({ question, answer, sort_order: sortOrder }).select().single();
+    if (error) {
+        showToast(error.message || 'Gagal menambah kebijakan.', 'error');
+        return;
+    }
+
+    state.policies = [...(state.policies || []), data];
+    if (questionEl) questionEl.value = '';
+    if (answerEl) answerEl.value = '';
+    renderHelpPolicies();
+    renderPolicyAdmin();
+    showToast('Kebijakan baru ditambahkan.');
+}
+
+async function deletePolicyItem(id) {
+    if (!sb || !state.user) return;
+    if (!confirm('Hapus kebijakan ini?')) return;
+
+    const { error } = await sb.from('site_policies').delete().eq('id', id);
+    if (error) {
+        showToast(error.message || 'Gagal menghapus kebijakan.', 'error');
+        return;
+    }
+
+    state.policies = (state.policies || []).filter(p => Number(p.id) !== Number(id));
+    renderHelpPolicies();
+    renderPolicyAdmin();
+    showToast('Kebijakan dihapus.');
 }
 
 // PWA: cache aset statis supaya situs tetap terbuka saat sinyal jelek.

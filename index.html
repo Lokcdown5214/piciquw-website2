@@ -1303,6 +1303,21 @@
                 </form>
             </div>
 
+            <div class="clean-card rounded-3xl p-4 sm:p-5 space-y-3">
+                <div>
+                    <h2 class="font-display font-black text-base text-slate-800">Kebijakan Pembatalan &amp; Refund</h2>
+                    <p class="text-[11px] text-slate-400 font-medium mt-0.5">Teks yang tampil di halaman QnA &amp; Kontak. Bisa diubah manual, ditambah, atau dihapus kapan saja.</p>
+                </div>
+                <div id="dash-policy-list" class="space-y-2"></div>
+                <div class="grid grid-cols-1 gap-2 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                    <input type="text" id="new-policy-question" maxlength="120" placeholder="Pertanyaan baru, contoh: Bisa kirim ke luar negeri?" class="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs font-bold text-slate-800">
+                    <textarea id="new-policy-answer" rows="2" maxlength="800" placeholder="Jawaban / isi kebijakan" class="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs text-slate-700 leading-relaxed"></textarea>
+                    <button type="button" onclick="addPolicyItem()" class="justify-self-start px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold transition flex items-center gap-1.5">
+                        <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Kebijakan
+                    </button>
+                </div>
+            </div>
+
             <div class="clean-card rounded-3xl p-4 sm:p-5">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
@@ -1486,22 +1501,8 @@
                     <h2 class="font-display text-xl sm:text-2xl font-black text-slate-800">Kebijakan Pembatalan, Refund &amp; Penitipan</h2>
                     <p class="text-xs sm:text-sm text-slate-500 mt-1">Ringkasan aturan yang berlaku untuk semua pesanan PICIQUW.</p>
                 </div>
-                <details class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200" open>
-                    <summary class="text-xs sm:text-sm font-extrabold text-slate-800 cursor-pointer">Kapan pesanan bisa dibatalkan?</summary>
-                    <p class="text-xs sm:text-sm text-slate-600 leading-relaxed mt-2">Pesanan marketplace bisa dibatalkan sendiri lewat halaman <strong>Pesanan Saya</strong> selama statusnya masih <strong>Belum Bayar</strong> atau <strong>Bukti Ditolak</strong>. Setelah bukti bayar dikirim dan diverifikasi, pembatalan hanya bisa lewat admin (LINE). Pesanan yang tidak dibayar dalam batas waktu akan dibatalkan otomatis dan stoknya dikembalikan.</p>
-                </details>
-                <details class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-                    <summary class="text-xs sm:text-sm font-extrabold text-slate-800 cursor-pointer">Bagaimana kalau barang rusak atau tidak sesuai?</summary>
-                    <p class="text-xs sm:text-sm text-slate-600 leading-relaxed mt-2">Hubungi LINE Admin maksimal <strong>2 x 24 jam</strong> setelah paket diterima, sertakan foto/video unboxing dan kode tagihan. Barang wajib dalam kondisi belum dipakai dan kemasan lengkap.</p>
-                </details>
-                <details class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-                    <summary class="text-xs sm:text-sm font-extrabold text-slate-800 cursor-pointer">Bagaimana proses refund-nya?</summary>
-                    <p class="text-xs sm:text-sm text-slate-600 leading-relaxed mt-2">Setelah klaim disetujui, refund dikembalikan ke rekening/e-wallet pengirim dalam <strong>3–7 hari kerja</strong>. Biaya pengiriman dan kode unik tidak dikembalikan, kecuali kesalahan dari pihak PICIQUW. Semua refund dicatat pada log admin.</p>
-                </details>
-                <details class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-                    <summary class="text-xs sm:text-sm font-extrabold text-slate-800 cursor-pointer">Apa itu opsi Ditimbun?</summary>
-                    <p class="text-xs sm:text-sm text-slate-600 leading-relaxed mt-2">Barang yang sudah lunas disimpan admin lebih dulu dan digabung dengan pengiriman berikutnya. Barang ditimbun tidak dikenakan biaya simpan untuk 30 hari pertama; setelah itu admin bisa meminta biaya penitipan. Barang titipan dapat dikirim kapan saja dengan menghubungi LINE.</p>
-                </details>
+                <div id="help-policy-list" class="space-y-2.5"></div>
+                <p id="help-policy-empty" class="hidden text-xs text-slate-400 font-semibold py-2">Kebijakan belum diatur admin.</p>
             </div>
 
             <!-- 2. Contact Person & Sosial Media PICIQUW (LINE & X) -->
@@ -2852,6 +2853,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=41" defer></script>
+    <script src="js/app.js?v=42" defer></script>
 </body>
 </html>
