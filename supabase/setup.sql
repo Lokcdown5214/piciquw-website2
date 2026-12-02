@@ -2269,10 +2269,20 @@ create table if not exists public.site_announcement (
     message    text not null default '',
     link_url   text not null default '',
     link_label text not null default '',
+    image_url  text not null default '',        -- gambar banner (boleh kosong = banner teks saja)
     is_active  boolean not null default false,
     updated_at timestamptz not null default now()
 );
 insert into public.site_announcement (id) values (1) on conflict (id) do nothing;
+
+-- Contoh banner bergambar (nonaktif) supaya admin bisa lihat dulu sebelum dipakai.
+update public.site_announcement s
+   set image_url  = 'assets/banner-contoh.jpg',
+       message    = 'Belanja ready stock PICIQUW — barang batch KR, CH, JP & THAI siap dikirim!',
+       link_url   = '',
+       link_label = '',
+       is_active  = false
+ where s.id = 1 and s.message = '' and s.image_url = '';
 
 alter table public.site_announcement enable row level security;
 drop policy if exists "site_announcement_baca_publik" on public.site_announcement;

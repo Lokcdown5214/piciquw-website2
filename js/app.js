@@ -6155,6 +6155,14 @@ function remindInvoiceViaLine(code) {
 }
 
 // ==================== BANNER PENGUMUMAN ====================
+// Gambar banner boleh dari folder assets (contoh bawaan) atau URL https Supabase.
+function safeBannerImage(raw) {
+    const value = String(raw || '').trim();
+    if (!value) return '';
+    if (/^assets\/[A-Za-z0-9._-]+\.(jpg|jpeg|png|webp)$/i.test(value)) return value;
+    return safeHttpUrl(value);
+}
+
 function renderSiteAnnouncement() {
     const bar = document.getElementById('site-announcement');
     if (!bar) return;
@@ -6170,12 +6178,59 @@ function renderSiteAnnouncement() {
 
     const link = safeHttpUrl(ann.link_url);
     const label = (ann.link_label || '').trim() || 'Selengkapnya';
+    const image = safeBannerImage(ann.image_url);
 
     bar.classList.remove('hidden');
+
+    // Banner bergambar: teks ditaruh di atas gambar dengan bayangan gelap di kiri.
+    if (image) {
+        bar.innerHTML = '<div class="relative w-full overflow-hidden">'
+            + '<img src="' + escapeHtml(image) + '" alt="Banner PICIQUW" class="w-full h-40 sm:h-60 object-cover">'
+            + '<div class="absolute inset-0 bg-gradient-to-r from-slate-900/90 via-slate-900/50 to-transparent flex items-center px-4 sm:px-8">'
+            + '<div class="max-w-[78%] sm:max-w-[46%] space-y-2 sm:space-y-3">'
+            + '<p class="text-white font-display font-black text-sm sm:text-2xl leading-snug drop-shadow">' + escapeHtml(message) + '</p>'
+            + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer" class="inline-flex px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-900 text-[11px] sm:text-sm font-extrabold shadow-lg">' + escapeHtml(label) + '</a>' : '')
+            + '</div></div></div>';
+        return;
+    }
+
+    // Banner teks saja (kalau gambar belum diunggah).
     bar.innerHTML = '<div class="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 sm:px-5 py-2.5">'
         + '<span class="flex items-start sm:items-center gap-2 min-w-0 text-xs sm:text-sm font-bold"><span class="shrink-0">📣</span><span class="min-w-0 break-words">' + escapeHtml(message) + '</span></span>'
         + (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer" class="shrink-0 self-start sm:self-auto px-3 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 text-[11px] font-extrabold">' + escapeHtml(label) + '</a>' : '')
         + '</div>';
+}
+
+async function handleUploadAnnouncementImage(e) {
+    const file = e.target.files?.[0];
+    if (!file || !sb || !state.user) return;
+
+    showToast('Mengunggah gambar banner...');
+    try {
+        const blob = await compressImageToBlob(file, 1600, 0.82);
+        const random = Array.from(crypto.getRandomValues(new Uint8Array(5)), b => b.toString(16).padStart(2, '0')).join('');
+        const path = 'banners/banner-' + Date.now() + '-' + random + '.jpg';
+
+        const { error } = await sb.storage.from(STORAGE_BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+        if (error) throw error;
+
+        const { data: pub } = sb.storage.from(STORAGE_BUCKET).getPublicUrl(path);
+        const url = pub?.publicUrl || '';
+        if (!url) throw new Error('Link gambar tidak terbentuk.');
+
+        const hidden = document.getElementById('announcement-image-url');
+        if (hidden) hidden.value = url;
+
+        const preview = document.getElementById('announcement-image-preview');
+        if (preview) { preview.src = url; preview.classList.remove('hidden'); }
+
+        showToast('Gambar banner siap. Klik Simpan Pengumuman untuk memakai.');
+    } catch (err) {
+        console.error(err);
+        showToast(err?.message || 'Gagal mengunggah gambar banner.', 'error');
+    } finally {
+        e.target.value = '';
+    }
 }
 
 function fillAnnouncementForm() {
@@ -6184,6 +6239,16 @@ function fillAnnouncementForm() {
 
     const ann = state.announcement || {};
     messageEl.value = ann.message || '';
+
+    const hiddenImage = document.getElementById('announcement-image-url');
+    if (hiddenImage) hiddenImage.value = ann.image_url || '';
+
+    const preview = document.getElementById('announcement-image-preview');
+    if (preview) {
+        const src = safeBannerImage(ann.image_url);
+        if (src) { preview.src = src; preview.classList.remove('hidden'); }
+        else { preview.classList.add('hidden'); preview.removeAttribute('src'); }
+    }
 
     const linkEl = document.getElementById('announcement-link');
     const labelEl = document.getElementById('announcement-link-label');
@@ -6203,6 +6268,7 @@ async function handleSaveAnnouncement(e) {
         message: document.getElementById('announcement-message').value.trim().slice(0, 200),
         link_url: document.getElementById('announcement-link').value.trim(),
         link_label: document.getElementById('announcement-link-label').value.trim().slice(0, 30),
+        image_url: (document.getElementById('announcement-image-url').value || '').trim(),
         is_active: document.getElementById('announcement-active').checked,
         updated_at: new Date().toISOString()
     };
