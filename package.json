@@ -9,6 +9,7 @@
     "backup": "bun run scripts/backup.js",
     "backup:install": "bun run scripts/backup.js --install-task",
     "remind": "bun run scripts/remind-orders.js",
+    "summary": "bun run scripts/daily-summary.js",
     "sitemap": "bun run scripts/gen-sitemap.js"
   },
   "devDependencies": {

@@ -1962,4 +1962,192 @@ select 'Setup PICIQUW selesai' as hasil;
 -- ---------------------------------------------------------------------
 grant execute on function public.check_voucher(text, numeric) to anon, authenticated;
 grant execute on function public.request_restock(uuid, text) to anon, authenticated;
+
+
+-- =====================================================================
+-- 8. TESTIMONI, HARGA DISKON, & BUKTI BAYAR GANDA
+-- =====================================================================
+
+-- 8a. Harga sebelum diskon (0 = tidak ada diskon). Dipakai untuk harga coret di kartu produk.
+alter table public.products add column if not exists original_price numeric not null default 0;
+
+-- 8b. Sidik jari (SHA-256) file bukti bayar. Kalau gambar yang sama dipakai di dua
+--     tagihan berbeda, admin melihat tanda "bukti duplikat".
+alter table public.invoices add column if not exists proof_hash text not null default '';
+create index if not exists invoices_proof_hash_idx on public.invoices (proof_hash)
+    where proof_hash <> '';
+
+-- 8c. Testimoni / ulasan produk. Satu baris bisa berasal dari customer (terikat ke
+--     kode tagihan) atau diisi manual oleh admin untuk testimoni lama yang belum masuk.
+create table if not exists public.reviews (
+    id            uuid primary key default gen_random_uuid(),
+    product_id    uuid references public.products (id) on delete set null,
+    invoice_code  text not null default '',        -- "" untuk testimoni manual admin
+    user_id       uuid references auth.users (id) on delete set null,
+    reviewer_name text not null default '',
+    rating        smallint not null default 5 check (rating between 1 and 5),
+    comment       text not null default '',
+    photo_url     text,
+    is_published  boolean not null default true,
+    source        text not null default 'customer' check (source in ('customer', 'admin')),
+    created_at    timestamptz not null default now()
+);
+
+-- Satu tagihan hanya boleh diulas sekali (testimoni manual dengan kode kosong tidak dibatasi).
+create unique index if not exists reviews_invoice_unique_idx
+    on public.reviews (invoice_code) where invoice_code <> '';
+create index if not exists reviews_created_idx on public.reviews (created_at desc);
+create index if not exists reviews_product_idx on public.reviews (product_id);
+
+alter table public.reviews enable row level security;
+
+drop policy if exists "reviews_baca_publik" on public.reviews;
+create policy "reviews_baca_publik" on public.reviews
+    for select to anon, authenticated
+    using (is_published or (select public.is_admin()));
+
+drop policy if exists "reviews_admin_semua" on public.reviews;
+create policy "reviews_admin_semua" on public.reviews
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
+grant select on public.reviews to anon, authenticated;
+grant insert, update, delete on public.reviews to authenticated;   -- dibatasi policy admin
+
+-- 8d. Customer mengirim ulasan untuk pesanannya sendiri (harus sudah Lunas).
+create or replace function public.submit_review(
+    p_code      text,
+    p_rating    integer,
+    p_comment   text,
+    p_photo_url text default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_uid   uuid := auth.uid();
+    v_code  text := upper(btrim(coalesce(p_code, '')));
+    v_inv   public.invoices;
+    v_name  text;
+    v_pid   uuid;
+begin
+    if v_uid is null then
+        raise exception 'Masuk ke akun customer dulu untuk mengirim ulasan.' using errcode = 'P0001';
+    end if;
+
+    select * into v_inv
+      from public.invoices i
+     where upper(btrim(i.invoice_code)) = v_code
+     limit 1;
+
+    if not found then
+        raise exception 'Pesanan tidak ditemukan.' using errcode = 'P0001';
+    end if;
+
+    if v_inv.user_id is distinct from v_uid then
+        raise exception 'Pesanan ini bukan milik akunmu.' using errcode = 'P0001';
+    end if;
+
+    if v_inv.status <> 'Lunas' then
+        raise exception 'Ulasan bisa dikirim setelah pembayaran dikonfirmasi Lunas.' using errcode = 'P0001';
+    end if;
+
+    if exists (select 1 from public.reviews r where r.invoice_code = v_code) then
+        raise exception 'Ulasan untuk pesanan ini sudah dikirim. Terima kasih!' using errcode = 'P0001';
+    end if;
+
+    select coalesce(nullif(btrim(p.full_name), ''), v_inv.customer_name)
+      into v_name
+      from public.profiles p
+     where p.user_id = v_uid;
+    v_name := coalesce(v_name, v_inv.customer_name, 'Pembeli PICIQUW');
+
+    select oi.product_id into v_pid
+      from public.order_items oi
+     where oi.invoice_code = v_code
+       and oi.product_id is not null
+     limit 1;
+
+    insert into public.reviews (product_id, invoice_code, user_id, reviewer_name, rating, comment, photo_url, is_published, source)
+    values (v_pid, v_code, v_uid, left(v_name, 60),
+            greatest(1, least(5, coalesce(p_rating, 5))),
+            left(btrim(coalesce(p_comment, '')), 600),
+            nullif(btrim(coalesce(p_photo_url, '')), ''),
+            true, 'customer');
+end;
+$$;
+
+revoke all on function public.submit_review(text, integer, text, text) from public, anon;
+grant execute on function public.submit_review(text, integer, text, text) to authenticated;
+
+-- 8e. Simpan sidik jari bukti bayar (dihitung di browser) supaya bukti ganda bisa dideteksi.
+create or replace function public.set_invoice_proof_hash(p_code text, p_hash text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_code text := upper(btrim(coalesce(p_code, '')));
+    v_hash text := lower(btrim(coalesce(p_hash, '')));
+begin
+    if v_hash <> '' and v_hash !~ '^[a-f0-9]{64}$' then
+        raise exception 'Sidik jari bukti bayar tidak valid.' using errcode = 'P0001';
+    end if;
+
+    perform public.check_lookup_throttle();
+
+    update public.invoices i
+       set proof_hash = v_hash
+     where upper(btrim(i.invoice_code)) = v_code
+       and i.status <> 'Lunas';
+end;
+$$;
+
+revoke all on function public.set_invoice_proof_hash(text, text) from public;
+grant execute on function public.set_invoice_proof_hash(text, text) to anon, authenticated;
+
+-- 8f. Statistik voucher: berapa kali benar-benar dipakai (tagihan Lunas) dan total potongannya.
+create or replace function public.voucher_stats()
+returns table (code text, paid_uses bigint, total_discount numeric)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    if not public.is_admin() then
+        raise exception 'Hanya admin yang boleh melihat statistik voucher.' using errcode = 'P0001';
+    end if;
+
+    return query
+        select i.voucher_code as code,
+               count(*)::bigint as paid_uses,
+               coalesce(sum(i.discount_amount), 0) as total_discount
+          from public.invoices i
+         where i.status = 'Lunas'
+           and coalesce(i.voucher_code, '') <> ''
+         group by i.voucher_code;
+end;
+$$;
+
+revoke all on function public.voucher_stats() from public, anon;
+grant execute on function public.voucher_stats() to authenticated;
+
+-- 8g. Testimoni ikut realtime, supaya ulasan baru langsung muncul di beranda.
+do $$
+begin
+    if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+       and not exists (
+           select 1 from pg_publication_tables
+            where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'reviews'
+       ) then
+        alter publication supabase_realtime add table public.reviews;
+    end if;
+end;
+$$;
+
+-- Skrip lokal tetap butuh hak baca untuk tabel baru.
+grant select on public.reviews to service_role;
 grant execute on function public.create_marketplace_order(jsonb, text, text, text, text) to anon;

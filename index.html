@@ -22,8 +22,10 @@
     <meta name="twitter:title" content="PICIQUW — Batch Tracker & Cek Tagihan">
     <meta name="twitter:description" content="Pantau perjalanan batch pesanan KR, CH, JP & THAI, lalu cek tagihanmu. Bebas denda 3 hari sejak tagihan dibuat.">
     <meta name="twitter:image" content="assets/logo-piciquw-800.jpg">
-    <!-- Favicon -->
+    <!-- Favicon & PWA (bisa dipasang ke homescreen HP) -->
     <link rel="icon" type="image/jpeg" href="assets/logo-piciquw-256.jpg">
+    <link rel="apple-touch-icon" href="assets/logo-piciquw-256.jpg">
+    <link rel="manifest" href="manifest.webmanifest">
     <!-- Unduh logo & watermark sedini mungkin (sebelum halaman selesai dibaca) -->
     <link rel="preload" as="image" href="assets/logo-piciquw-256.jpg">
     <link rel="preload" as="image" href="assets/logo-piciquw-800.jpg">
@@ -370,6 +372,19 @@
                 </div>
             </div>
 
+            <!-- Testimoni pembeli: otomatis dari ulasan customer, admin bisa menambah manual -->
+            <div class="clean-card rounded-3xl p-5 sm:p-7 space-y-4">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h2 class="font-display font-black text-lg sm:text-2xl text-slate-800">Kata Pembeli</h2>
+                        <p class="text-slate-500 text-xs sm:text-sm font-medium mt-0.5">Testimoni asli dari pembeli PICIQUW yang pesanannya sudah lunas.</p>
+                    </div>
+                    <div class="text-3xl sm:text-4xl">💬</div>
+                </div>
+                <div id="home-review-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+                <p id="home-review-empty" class="hidden text-xs text-slate-400 font-semibold text-center py-4">Belum ada testimoni. Sudah belanja? Kirim ulasanmu dari halaman Pesanan Saya.</p>
+            </div>
+
         </section>
 
         <!-- ==================== PAGE 2: BATCH TRACKER ==================== -->
@@ -677,6 +692,9 @@
                         <span class="block text-xs font-extrabold uppercase tracking-wider text-lilac-600">Rincian Pesanan</span>
                         <p id="inv-res-items" class="text-sm sm:text-base text-slate-700 font-medium whitespace-pre-line leading-relaxed">-</p>
                     </div>
+
+                    <!-- Linimasa pesanan: bisa dicek siapa pun yang punya kode tagihan (tanpa login) -->
+                    <div id="inv-timeline" class="hidden"></div>
 
                     <div id="inv-res-note-box" class="hidden p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-sm sm:text-base text-amber-950 leading-relaxed">
                         <strong class="font-black uppercase tracking-wide text-amber-800 block text-xs mb-1">📌 Catatan Admin:</strong>
@@ -1176,6 +1194,19 @@
                     </button>
                 </div>
                 <div id="dash-voucher-list" class="space-y-2 mt-3"></div>
+            </div>
+
+            <div class="clean-card rounded-3xl p-4 sm:p-5">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <h2 class="font-display font-black text-base text-slate-800">Testimoni</h2>
+                        <p class="text-[11px] text-slate-400 font-medium mt-0.5">Ulasan customer masuk otomatis. Testimoni lama yang belum masuk bisa ditambahkan manual di sini.</p>
+                    </div>
+                    <button type="button" onclick="openReviewModal('admin')" class="px-3.5 py-2 rounded-2xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shrink-0 transition">
+                        <i data-lucide="plus-circle" class="w-4 h-4"></i> Tambah Testimoni
+                    </button>
+                </div>
+                <div id="dash-review-list" class="space-y-2 mt-3"></div>
             </div>
 
             <div class="clean-card rounded-3xl p-4 sm:p-5">
@@ -1737,10 +1768,15 @@
                     <p class="text-[11px] text-slate-400 mt-1">Dipakai sebagai filter di halaman marketplace. Kosongkan kalau tidak perlu.</p>
                 </div>
 
-                <div class="grid grid-cols-2 gap-4">
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
                     <div>
-                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Harga (Rp)</label>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Harga Jual (Rp)</label>
                         <input type="number" id="product-price-input" min="0" step="500" required placeholder="75000" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold text-slate-800">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Harga Sebelum Diskon</label>
+                        <input type="number" id="product-original-price-input" min="0" step="500" placeholder="150000" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold text-slate-800">
+                        <p class="text-[10px] text-slate-400 mt-1">Kosongkan kalau tidak ada harga coret.</p>
                     </div>
                     <div>
                         <label class="block text-xs font-bold text-slate-600 mb-1.5">Stok</label>
@@ -2577,6 +2613,73 @@
         </div>
     </div>
 
+    <!-- 7a. Review / Testimoni Modal -->
+    <div id="review-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border-2 border-orange-100 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-5">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-orange-100 text-orange-600 flex items-center justify-center">
+                        <i data-lucide="star" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 id="review-modal-title" class="font-display font-extrabold text-lg text-slate-800">Beri Ulasan</h3>
+                        <p id="review-modal-subtitle" class="text-xs text-slate-400 font-medium">Ceritakan pengalamanmu setelah pesanan lunas.</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeModal('review-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="handleSaveReview(event)" class="space-y-4">
+                <input type="hidden" id="review-mode-input" value="customer">
+                <input type="hidden" id="review-code-input" value="">
+
+                <div id="review-admin-fields" class="hidden space-y-3">
+                    <div>
+                        <label for="review-name-input" class="block text-xs font-bold text-slate-600 mb-1.5">Nama Pembeli</label>
+                        <input type="text" id="review-name-input" maxlength="60" placeholder="Contoh: Nisa — batch KR" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-bold text-slate-800">
+                    </div>
+                    <div>
+                        <label for="review-product-input" class="block text-xs font-bold text-slate-600 mb-1.5">Produk (opsional)</label>
+                        <select id="review-product-input" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-bold text-slate-800">
+                            <option value="">— Tidak terkait produk tertentu —</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label for="review-rating-input" class="block text-xs font-bold text-slate-600 mb-1.5">Penilaian</label>
+                    <select id="review-rating-input" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-extrabold text-slate-800">
+                        <option value="5">★★★★★ Sangat puas</option>
+                        <option value="4">★★★★ Puas</option>
+                        <option value="3">★★★ Cukup</option>
+                        <option value="2">★★ Kurang</option>
+                        <option value="1">★ Kecewa</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="review-comment-input" class="block text-xs font-bold text-slate-600 mb-1.5">Testimoni</label>
+                    <textarea id="review-comment-input" rows="4" maxlength="600" required placeholder="Barangnya sesuai, packing rapi, admin fast respon..." class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-sm font-medium text-slate-800 resize-none"></textarea>
+                </div>
+
+                <label id="review-publish-row" class="hidden items-start gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                    <input type="checkbox" id="review-publish-input" checked class="w-4 h-4 accent-orange-500 mt-0.5">
+                    <span class="text-xs font-bold text-slate-600">Tampilkan di beranda (hilangkan centang untuk menyimpan sebagai draf)</span>
+                </label>
+
+                <div class="flex items-center gap-3 pt-1">
+                    <button type="button" onclick="closeModal('review-modal')" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-sm transition">Batal</button>
+                    <button type="submit" id="review-save-btn" class="flex-1 py-3 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white font-extrabold text-sm shadow-md shadow-orange-200 transition">Kirim Ulasan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Area khusus cetak nota/label paket (tidak terlihat di layar) -->
+    <div id="print-area" class="hidden"></div>
+
     <!-- 7. Image Lightbox Preview Modal -->
     <div id="lightbox-modal" onclick="closeModal('lightbox-modal')" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/75 backdrop-blur-xs">
         <div onclick="event.stopPropagation()" class="bg-white rounded-3xl max-w-lg w-full p-4 sm:p-5 shadow-2xl space-y-4">
@@ -2594,6 +2697,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=30" defer></script>
+    <script src="js/app.js?v=31" defer></script>
 </body>
 </html>

@@ -43,6 +43,8 @@ let state = {
     marketSectionItems: [],
     adminEmails: [],
     vouchers: [],
+    voucherStats: {},
+    reviews: [],              // testimoni/ulasan produk (customer & manual admin)
     restockRequests: [],
     // Sengaja kosong: kalau data payment_settings gagal dimuat, customer tidak boleh
     // melihat nomor rekening karangan. UI menampilkan pesan "hubungi admin" saja.
@@ -286,6 +288,18 @@ async function fetchAdminExtras() {
     if (vouchersRes.data) state.vouchers = vouchersRes.data;
     if (restockRes.data) state.restockRequests = restockRes.data;
     if (adminsRes.data) state.adminEmails = adminsRes.data.map(row => (row.email || '').toLowerCase());
+
+    // Statistik voucher: berapa tagihan Lunas yang benar-benar memakai tiap kode.
+    try {
+        const { data: statsRows, error: statsErr } = await sb.rpc('voucher_stats');
+        if (statsErr) console.warn('Gagal memuat statistik voucher:', statsErr.message);
+        else {
+            state.voucherStats = {};
+            (statsRows || []).forEach(row => { state.voucherStats[row.code] = row; });
+        }
+    } catch (statsErr) {
+        console.warn('Gagal memuat statistik voucher:', statsErr?.message || statsErr);
+    }
 }
 
 async function fetchAllData() {
@@ -341,6 +355,15 @@ async function fetchAllData() {
         if (sectionItemsRes.data) state.marketSectionItems = sectionItemsRes.data;
         if (qnaCatsRes.data) state.qnaCategories = qnaCatsRes.data;
         if (qnaItemsRes.data) state.qnaItems = qnaItemsRes.data;
+
+        // Testimoni dibuat non-fatal: database lama (tanpa tabel reviews) tetap jalan.
+        try {
+            const reviewsRes = await sb.from('reviews').select('*').order('created_at', { ascending: false }).limit(200);
+            if (reviewsRes.error) console.warn('Gagal memuat testimoni:', reviewsRes.error.message);
+            else state.reviews = reviewsRes.data || [];
+        } catch (reviewsErr) {
+            console.warn('Gagal memuat testimoni:', reviewsErr?.message || reviewsErr);
+        }
 
         if (state.user) {
             state.invoices = await fetchAllInvoicesPaged();
@@ -1207,12 +1230,16 @@ function renderDashboard() {
                 const valueText = v.kind === 'percent' ? `${Number(v.value) || 0}%` : formatRupiah(v.value);
                 const usage = v.max_uses ? `${v.used_count}/${v.max_uses} dipakai` : `${v.used_count}× dipakai`;
                 const minText = Number(v.min_total) > 0 ? ` • min ${formatRupiah(v.min_total)}` : '';
+                const stats = (state.voucherStats || {})[v.code];
+                const statsText = stats
+                    ? ` • lunas ${Number(stats.paid_uses) || 0}× (${formatRupiah(stats.total_discount)})`
+                    : '';
 
                 return `
                     <div class="flex items-center gap-2 p-2 rounded-xl ${v.is_active ? 'bg-slate-50' : 'bg-slate-100 opacity-70'}">
                         <div class="min-w-0 flex-1">
                             <p class="text-xs font-extrabold text-slate-800 truncate">${escapeHtml(v.code)} <span class="text-orange-600">${escapeHtml(valueText)}</span></p>
-                            <p class="text-[10px] text-slate-400">${escapeHtml(usage + minText)}${v.is_active ? '' : ' • nonaktif'}</p>
+                            <p class="text-[10px] text-slate-400">${escapeHtml(usage + minText)}<span class="text-tosca-600 font-bold">${escapeHtml(statsText)}</span>${v.is_active ? '' : ' • nonaktif'}</p>
                         </div>
                         <button type="button" onclick="toggleVoucherActive('${escapeHtml(v.code)}')" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600 shrink-0">${v.is_active ? 'Matikan' : 'Aktifkan'}</button>
                         <button type="button" data-delete-type="voucher" data-delete-id="${escapeHtml(v.code)}" data-delete-label="voucher ${escapeHtml(v.code)}" class="px-2 py-1 rounded-lg bg-rose-50 text-[10px] font-extrabold text-rose-600 shrink-0">Hapus</button>
@@ -1255,6 +1282,7 @@ function renderAll() {
     renderDashboard();
     renderAccountUI();
     renderOrdersPage();
+    renderTestimonials();
     renderAuditLog();
     lucide.createIcons();
 }
@@ -1822,6 +1850,7 @@ async function renderCustomerInvoiceResult() {
         document.getElementById('proof-file-label').textContent = `File dipilih: ${state.selectedProofFile.name}`;
     }
 
+    renderInvoiceTimeline(inv);
     lucide.createIcons();
 }
 
@@ -1951,6 +1980,16 @@ async function handleUploadPaymentProof(e) {
         if (optionErr) throw optionErr;
 
         const compressedBlob = await compressImageToBlob(state.selectedProofFile);
+
+        // Sidik jari file (SHA-256) supaya admin bisa melihat kalau gambar bukti yang sama
+        // dipakai di dua tagihan berbeda. Kegagalan hitung hash tidak menggagalkan unggahan.
+        let proofHash = '';
+        try {
+            const digest = await crypto.subtle.digest('SHA-256', await compressedBlob.arrayBuffer());
+            proofHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+        } catch (hashErr) {
+            console.warn('Gagal menghitung sidik jari bukti:', hashErr?.message || hashErr);
+        }
         // Akhiran acak membuat URL bukti bayar tidak bisa ditebak dari kode tagihan + waktu
         const randomSuffix = Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
         const filePath = `proofs/${inv.invoice_code}-${Date.now()}-${randomSuffix}.jpg`;
@@ -1978,6 +2017,14 @@ async function handleUploadPaymentProof(e) {
         });
 
         if (rpcErr) throw rpcErr;
+
+        if (proofHash) {
+            const { error: hashErr } = await sb.rpc('set_invoice_proof_hash', {
+                p_code: inv.invoice_code,
+                p_hash: proofHash
+            });
+            if (hashErr) console.warn('Gagal menyimpan sidik jari bukti:', hashErr.message);
+        }
 
         // Hapus file bukti lama: best effort, kegagalan tidak boleh menggagalkan proses.
         if (previousProofPath && previousProofPath !== filePath) {
@@ -2039,6 +2086,13 @@ function renderAdminInvoices() {
 
     const visible = filtered.slice(0, state.adminInvoiceLimit);
 
+    // Deteksi bukti bayar ganda: satu gambar dipakai untuk lebih dari satu tagihan.
+    const hashCounts = new Map();
+    state.invoices.forEach(row => {
+        const hash = (row.proof_hash || '').trim();
+        if (hash) hashCounts.set(hash, (hashCounts.get(hash) || 0) + 1);
+    });
+
     container.innerHTML = visible.map(inv => {
         const shareUrl = `${window.location.origin}${window.location.pathname}?kode=${encodeURIComponent(inv.invoice_code)}`;
         const hasShopee = Boolean(inv.shopee_link && inv.shopee_link.trim());
@@ -2067,6 +2121,9 @@ function renderAdminInvoices() {
                             <div class="mt-1.5">${getDeliveryBadgeHtml(inv.delivery_option)}</div>
                         </div>
                         ${getInvoiceStatusBadgeHtml(inv.status)}
+                        ${((inv.proof_hash || '').trim() && (hashCounts.get(inv.proof_hash) || 0) > 1)
+                            ? '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-extrabold" title="Gambar bukti ini juga dipakai di tagihan lain">⚠️ Bukti ganda</span>'
+                            : ''}
                     </div>
 
                     <p class="text-xs text-slate-600 bg-white p-2.5 rounded-xl border border-slate-100 whitespace-pre-line">${escapeHtml(inv.items_desc)}</p>
@@ -2137,6 +2194,14 @@ function renderAdminInvoices() {
                         ` : ''}
                         <button onclick="openNotifyModal('${escapeHtml(inv.invoice_code)}')" class="px-3 py-1.5 rounded-xl bg-white border border-orange-200 hover:bg-orange-50 text-orange-700 text-xs font-extrabold transition">
                             Kabari
+                        </button>
+                        ${inv.status !== 'Lunas' ? `
+                            <button onclick="remindInvoiceViaLine('${escapeHtml(inv.invoice_code)}')" class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-700 text-xs font-extrabold transition" title="Buka LINE dengan pesan pengingat siap kirim">
+                                Ingatkan LINE
+                            </button>
+                        ` : ''}
+                        <button onclick="printInvoice('${escapeHtml(inv.invoice_code)}')" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-extrabold transition" title="Cetak nota / label paket">
+                            Cetak
                         </button>
                         ${inv.status === 'Menunggu Verifikasi' ? `
                             <button onclick="quickUpdateInvoiceStatus('${inv.id}', 'Bukti Ditolak')" class="px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold transition">
@@ -3181,6 +3246,7 @@ function renderOrdersPage() {
                 <div class="flex items-center gap-2">
                     <button type="button" data-open-invoice="${escapeHtml(inv.invoice_code)}" class="flex-1 py-2.5 rounded-2xl bg-gradient-to-r from-orange-500 to-rose-500 hover:from-orange-600 hover:to-rose-600 text-white text-xs font-extrabold transition">${isOpen ? 'Lihat &amp; Bayar' : 'Lihat Detail'}</button>
                     ${canCancel ? `<button type="button" data-cancel-invoice="${escapeHtml(inv.invoice_code)}" class="px-3.5 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-600 text-xs font-extrabold shrink-0 transition">Batalkan</button>` : ''}
+                    ${inv.status === 'Lunas' ? `<button type="button" onclick="openReviewModal('customer', '${escapeHtml(inv.invoice_code)}')" class="px-3.5 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-700 text-xs font-extrabold shrink-0 transition">Ulasan</button>` : ''}
                 </div>
             </article>`;
     }).join('') + renderLoadMoreHtml('orders', rows.length, visibleRows.length);
@@ -3802,6 +3868,10 @@ function marketCardHtml(product, compact = false) {
     const soldOut = Boolean(product.is_sold_out) || stock <= 0;
     const showStock = product.show_stock !== false;
     const sold = Number(product.sold_count) || 0;
+    const price = Number(product.price) || 0;
+    const originalPrice = Number(product.original_price) || 0;
+    const hasDiscount = originalPrice > price && price > 0;
+    const discountPercent = hasDiscount ? Math.max(1, Math.round((1 - price / originalPrice) * 100)) : 0;
 
     const media = image
         ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(product.name)}" loading="lazy" class="w-full ${compact ? 'h-32 sm:h-36' : 'h-40'} object-cover">`
@@ -3818,11 +3888,15 @@ function marketCardHtml(product, compact = false) {
             <div class="relative bg-lilac-50">
                 ${media}
                 ${soldOut ? '<span class="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-rose-600 text-white border border-rose-700 text-[10px] font-extrabold uppercase tracking-wide">Sold Out</span>' : ''}
+                ${hasDiscount ? `<span class="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-orange-600 text-white text-[9px] font-extrabold shadow-sm">-${discountPercent}%</span>` : ''}
             </div>
             <div class="p-2.5 flex-1 flex flex-col gap-1">
                 <h3 class="font-bold text-[11px] sm:text-xs text-slate-800 leading-snug line-clamp-2">${escapeHtml(product.name)}</h3>
                 <div class="mt-auto pt-1 flex items-center justify-between gap-1">
-                    <span class="font-display font-black text-xs sm:text-sm text-orange-600">${formatRupiah(product.price)}</span>
+                    <div class="min-w-0">
+                        <span class="font-display font-black text-xs sm:text-sm text-orange-600">${formatRupiah(product.price)}</span>
+                        ${hasDiscount ? `<span class="block text-[9px] sm:text-[10px] text-slate-400 line-through leading-none">${formatRupiah(originalPrice)}</span>` : ''}
+                    </div>
                     ${action}
                 </div>
                 <span class="text-[10px] text-slate-400 font-semibold">${sold} terjual${showStock && !soldOut ? ` · Stok ${stock}` : ''}</span>
@@ -4332,6 +4406,8 @@ function openProductModal(id) {
     document.getElementById('product-id-input').value = product ? product.id : '';
     document.getElementById('product-name-input').value = product ? product.name : '';
     document.getElementById('product-price-input').value = product ? Number(product.price) : '';
+    const originalPriceInput = document.getElementById('product-original-price-input');
+    if (originalPriceInput) originalPriceInput.value = product && Number(product.original_price) > 0 ? Number(product.original_price) : '';
     document.getElementById('product-stock-input').value = product ? Number(product.stock) : '';
     document.getElementById('product-category-input').value = product ? (product.category || '') : '';
     document.getElementById('product-sold-input').value = product ? (Number(product.sold_count) || 0) : 0;
@@ -4422,6 +4498,7 @@ async function handleSaveProduct(e) {
             category: document.getElementById('product-category-input').value.trim(),
             description: document.getElementById('product-desc-input').value.trim(),
             price: Number(document.getElementById('product-price-input').value) || 0,
+            original_price: Number(document.getElementById('product-original-price-input')?.value) || 0,
             stock: Math.max(0, Math.floor(Number(document.getElementById('product-stock-input').value) || 0)),
             sold_count: Math.max(0, Math.floor(Number(document.getElementById('product-sold-input').value) || 0)),
             is_sold_out: document.getElementById('product-soldout-input').checked,
@@ -5445,6 +5522,361 @@ function showToast(message, type = 'success') {
         toast.classList.add('opacity-0', '-translate-y-2');
         setTimeout(() => toast.remove(), 300);
     }, 3000);
+}
+
+// ==================== TESTIMONI / ULASAN ====================
+function getProductNameById(productId) {
+    if (!productId) return '';
+    const product = (state.products || []).find(p => p.id === productId);
+    return product ? product.name : '';
+}
+
+function reviewStarsHtml(rating) {
+    const value = Math.max(1, Math.min(5, Number(rating) || 5));
+    return `<span class="text-amber-500 tracking-tight" aria-label="${value} dari 5 bintang">${'★'.repeat(value)}<span class="text-slate-200">${'★'.repeat(5 - value)}</span></span>`;
+}
+
+function renderTestimonials() {
+    const list = Array.isArray(state.reviews) ? state.reviews : [];
+
+    // Beranda: hanya testimoni terbit dan yang ada isinya.
+    const homeEl = document.getElementById('home-review-list');
+    if (homeEl) {
+        const published = list
+            .filter(r => r.is_published !== false && (r.comment || '').trim() !== '')
+            .slice(0, 6);
+
+        document.getElementById('home-review-empty')?.classList.toggle('hidden', published.length > 0);
+        homeEl.innerHTML = published.map(r => {
+            const productName = getProductNameById(r.product_id);
+            return `
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-sm">${reviewStarsHtml(r.rating)}</span>
+                        <span class="text-[10px] text-slate-400 font-semibold shrink-0">${escapeHtml(formatTimestampOrRaw(r.created_at, ''))}</span>
+                    </div>
+                    <p class="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line flex-1">“${escapeHtml(r.comment)}”</p>
+                    <div class="pt-1.5 border-t border-slate-200/70 flex items-center justify-between gap-2">
+                        <span class="text-[11px] font-extrabold text-slate-700 truncate">${escapeHtml(r.reviewer_name || 'Pembeli PICIQUW')}</span>
+                        ${productName ? `<span class="text-[10px] font-bold text-orange-600 truncate max-w-[45%]" title="${escapeHtml(productName)}">${escapeHtml(productName)}</span>` : ''}
+                    </div>
+                </div>`;
+        }).join('');
+    }
+
+    // Dashboard admin: semua testimoni, termasuk yang masih draf.
+    const adminEl = document.getElementById('dash-review-list');
+    if (adminEl) {
+        adminEl.innerHTML = list.length === 0
+            ? '<p class="text-xs text-slate-400 font-medium">Belum ada testimoni. Klik "Tambah Testimoni" untuk memasukkan testimoni lama.</p>'
+            : list.map(r => `
+                <div class="flex items-start gap-2 p-2.5 rounded-xl ${r.is_published === false ? 'bg-slate-100' : 'bg-slate-50'}">
+                    <div class="min-w-0 flex-1">
+                        <p class="text-xs font-extrabold text-slate-800 truncate">${escapeHtml(r.reviewer_name || 'Pembeli')} <span class="text-[10px] font-bold text-slate-400">${reviewStarsHtml(r.rating)}</span></p>
+                        <p class="text-[11px] text-slate-500 leading-snug line-clamp-2">${escapeHtml(r.comment)}</p>
+                        <p class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(r.source === 'admin' ? 'Ditambah admin' : 'Ulasan customer')}${r.is_published === false ? ' • draf' : ''}${r.invoice_code ? ' • ' + escapeHtml(r.invoice_code) : ''}</p>
+                    </div>
+                    <div class="flex flex-col gap-1 shrink-0">
+                        <button type="button" onclick="toggleReviewPublished('${escapeHtml(r.id)}', ${r.is_published === false})" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600">${r.is_published === false ? 'Terbitkan' : 'Sembunyikan'}</button>
+                        <button type="button" onclick="deleteReview('${escapeHtml(r.id)}')" class="px-2 py-1 rounded-lg bg-rose-50 text-[10px] font-extrabold text-rose-600">Hapus</button>
+                    </div>
+                </div>`).join('');
+    }
+}
+
+function openReviewModal(mode = 'customer', code = '') {
+    const isAdmin = mode === 'admin';
+    if (!document.getElementById('review-modal')) return;
+
+    document.getElementById('review-mode-input').value = isAdmin ? 'admin' : 'customer';
+    document.getElementById('review-code-input').value = code || '';
+    document.getElementById('review-modal-title').textContent = isAdmin ? 'Tambah Testimoni' : 'Beri Ulasan';
+    document.getElementById('review-modal-subtitle').textContent = isAdmin
+        ? 'Masukkan testimoni lama atau dari chat customer supaya ikut tampil di beranda.'
+        : (code ? `Ulasan untuk pesanan ${code}.` : 'Ceritakan pengalamanmu setelah pesanan lunas.');
+
+    document.getElementById('review-admin-fields').classList.toggle('hidden', !isAdmin);
+    const publishRow = document.getElementById('review-publish-row');
+    publishRow.classList.toggle('hidden', !isAdmin);
+    publishRow.classList.toggle('flex', isAdmin);
+    document.getElementById('review-save-btn').textContent = isAdmin ? 'Simpan Testimoni' : 'Kirim Ulasan';
+
+    const nameInput = document.getElementById('review-name-input');
+    if (nameInput) nameInput.value = '';
+
+    const productSelect = document.getElementById('review-product-input');
+    if (productSelect) {
+        productSelect.innerHTML = '<option value="">— Tidak terkait produk tertentu —</option>'
+            + (state.products || []).map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+        productSelect.value = '';
+    }
+
+    document.getElementById('review-rating-input').value = '5';
+    document.getElementById('review-comment-input').value = '';
+    const publishInput = document.getElementById('review-publish-input');
+    if (publishInput) publishInput.checked = true;
+
+    openModal('review-modal');
+    lucide.createIcons();
+}
+
+async function refreshReviews() {
+    if (!sb) return;
+    try {
+        const { data, error } = await sb.from('reviews').select('*').order('created_at', { ascending: false }).limit(200);
+        if (!error) state.reviews = data || [];
+    } catch (err) {
+        console.warn('Gagal memuat ulang testimoni:', err?.message || err);
+    }
+    renderTestimonials();
+}
+
+async function handleSaveReview(e) {
+    e.preventDefault();
+    if (!sb) return;
+
+    const mode = document.getElementById('review-mode-input').value;
+    const code = document.getElementById('review-code-input').value;
+    const rating = Number(document.getElementById('review-rating-input').value) || 5;
+    const comment = document.getElementById('review-comment-input').value.trim();
+
+    if (!comment) {
+        showToast('Tulis dulu testimoni/ulasannya.', 'error');
+        return;
+    }
+
+    const btn = document.getElementById('review-save-btn');
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan...';
+
+    try {
+        if (mode === 'admin') {
+            if (!state.user) throw new Error('Masuk sebagai admin dulu.');
+            const name = document.getElementById('review-name-input').value.trim();
+            if (!name) throw new Error('Nama pembeli wajib diisi.');
+
+            const { error } = await sb.from('reviews').insert({
+                product_id: document.getElementById('review-product-input').value || null,
+                invoice_code: '',
+                reviewer_name: name.slice(0, 60),
+                rating,
+                comment: comment.slice(0, 600),
+                is_published: document.getElementById('review-publish-input').checked,
+                source: 'admin'
+            });
+            if (error) throw error;
+            showToast('Testimoni tersimpan.');
+        } else {
+            if (!state.customer) throw new Error('Masuk ke akun customer dulu untuk mengirim ulasan.');
+            if (!code) throw new Error('Kode pesanan tidak terbaca. Buka ulang halaman Pesanan Saya.');
+
+            const { error } = await sb.rpc('submit_review', {
+                p_code: code,
+                p_rating: rating,
+                p_comment: comment,
+                p_photo_url: null
+            });
+            if (error) throw error;
+            showToast('Ulasan terkirim. Terima kasih! ✨');
+        }
+
+        closeModal('review-modal');
+        await refreshReviews();
+    } catch (err) {
+        showToast(err?.message || 'Gagal menyimpan testimoni.', 'error');
+    } finally {
+        btn.disabled = false;
+        btn.textContent = mode === 'admin' ? 'Simpan Testimoni' : 'Kirim Ulasan';
+    }
+}
+
+async function toggleReviewPublished(id, next) {
+    if (!state.user || !sb) return;
+    const { error } = await sb.from('reviews').update({ is_published: Boolean(next) }).eq('id', id);
+    if (error) {
+        showToast('Gagal mengubah status testimoni.', 'error');
+        return;
+    }
+    const row = (state.reviews || []).find(r => r.id === id);
+    if (row) row.is_published = Boolean(next);
+    renderTestimonials();
+    showToast(next ? 'Testimoni ditampilkan di beranda.' : 'Testimoni disembunyikan (draf).');
+}
+
+async function deleteReview(id) {
+    if (!state.user || !sb) return;
+    if (!window.confirm('Hapus testimoni ini? Tindakan tidak bisa dibatalkan.')) return;
+    const { error } = await sb.from('reviews').delete().eq('id', id);
+    if (error) {
+        showToast('Gagal menghapus testimoni.', 'error');
+        return;
+    }
+    state.reviews = (state.reviews || []).filter(r => r.id !== id);
+    renderTestimonials();
+    showToast('Testimoni dihapus.');
+}
+
+// ==================== LINIMASA PESANAN & CETAK NOTA ====================
+function renderInvoiceTimeline(inv) {
+    const el = document.getElementById('inv-timeline');
+    if (!el || !inv) return;
+
+    const ship = (inv.shipping_status || '').trim();
+    const tracking = (inv.tracking_number || '').trim();
+    const cancelled = inv.status === 'Dibatalkan';
+
+    const steps = cancelled
+        ? [
+            { label: 'Pesanan dibuat', done: true, at: inv.created_at },
+            { label: 'Dibatalkan', done: true, at: inv.cancelled_at }
+        ]
+        : [
+            { label: 'Pesanan dibuat', done: true, at: inv.created_at },
+            { label: 'Pembayaran lunas', done: inv.status === 'Lunas', at: inv.lunas_at || inv.paid_at_server },
+            { label: 'Dikemas', done: ['Dikemas', 'Dikirim', 'Selesai'].includes(ship), at: null },
+            { label: 'Dikirim', done: ['Dikirim', 'Selesai'].includes(ship), at: null },
+            { label: 'Selesai', done: ship === 'Selesai', at: null }
+        ];
+
+    el.classList.remove('hidden');
+    el.innerHTML = `
+        <div class="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+                <span class="block text-xs font-extrabold uppercase tracking-wider text-slate-500">Status Pesanan</span>
+                <button type="button" onclick="printInvoice('${escapeHtml(inv.invoice_code)}')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-extrabold flex items-center gap-1.5 transition">
+                    <i data-lucide="printer" class="w-3.5 h-3.5"></i> Cetak Nota
+                </button>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+                ${steps.map((step, index) => `
+                    <div class="flex-1 min-w-[92px] p-2.5 rounded-xl border ${step.done ? 'bg-tosca-50 border-tosca-200' : 'bg-slate-50 border-slate-200'}">
+                        <div class="flex items-center gap-1.5">
+                            <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-extrabold ${step.done ? 'bg-tosca-500 text-white' : 'bg-slate-200 text-slate-500'}">${step.done ? '✓' : index + 1}</span>
+                            <span class="text-[11px] font-extrabold ${step.done ? 'text-tosca-800' : 'text-slate-500'} leading-tight">${escapeHtml(step.label)}</span>
+                        </div>
+                        ${step.at ? `<p class="text-[10px] text-slate-400 mt-1 font-semibold">${escapeHtml(formatTimestampOrRaw(step.at, ''))}</p>` : ''}
+                    </div>`).join('')}
+            </div>
+            ${tracking ? `<p class="text-[11px] font-bold text-slate-500 flex items-center gap-1.5"><i data-lucide="truck" class="w-3.5 h-3.5"></i> Resi: <span class="text-slate-800">${escapeHtml(tracking)}</span></p>` : ''}
+            ${!cancelled && inv.status === 'Lunas' && !ship ? '<p class="text-[11px] text-slate-400 font-semibold">Pesanan sudah dibayar dan menunggu diproses admin.</p>' : ''}
+        </div>`;
+}
+
+function findInvoiceForPrint(code) {
+    const key = String(code || '').toUpperCase();
+    const candidates = [];
+    if (state.activeCustomerInvoice) candidates.push(state.activeCustomerInvoice);
+    candidates.push(...(state.myInvoices || []), ...(state.invoices || []));
+    return candidates.find(inv => (inv.invoice_code || '').toUpperCase() === key) || null;
+}
+
+function printInvoice(code) {
+    const inv = findInvoiceForPrint(code);
+    if (!inv) {
+        showToast('Data tagihan tidak ditemukan untuk dicetak.', 'error');
+        return;
+    }
+
+    const area = document.getElementById('print-area');
+    if (!area) return;
+
+    const calc = calculateInvoicePenalty(inv);
+    const created = inv.created_at ? formatDisplayDateTime(new Date(inv.created_at)) : '-';
+
+    area.innerHTML = `
+        <div class="print-sheet">
+            <div class="print-head">
+                <div>
+                    <h1>PICIQUW</h1>
+                    <p>Nota / Label Paket</p>
+                </div>
+                <div class="print-code">${escapeHtml(inv.invoice_code)}</div>
+            </div>
+            <table class="print-table">
+                <tr><th>Nama penerima</th><td>${escapeHtml(inv.customer_name || '-')}</td></tr>
+                <tr><th>Kategori / batch</th><td>${escapeHtml(inv.batch_info || 'Pesanan PICIQUW')}</td></tr>
+                <tr><th>Tanggal tagihan</th><td>${escapeHtml(created)}</td></tr>
+                <tr><th>Status pembayaran</th><td>${escapeHtml(inv.status)}</td></tr>
+                <tr><th>Status pengiriman</th><td>${escapeHtml(inv.shipping_status || 'Belum diproses')}</td></tr>
+                <tr><th>Resi</th><td>${escapeHtml(inv.tracking_number || '-')}</td></tr>
+                <tr><th>Opsi barang</th><td>${escapeHtml(getDeliveryLabel(inv.delivery_option))}</td></tr>
+            </table>
+            <div class="print-items">
+                <h2>Isi pesanan</h2>
+                <pre>${escapeHtml(inv.items_desc || '-')}</pre>
+            </div>
+            <table class="print-table print-total">
+                <tr><td>Subtotal</td><td>${formatRupiah(calc.baseAmount)}</td></tr>
+                ${calc.uniqueCode > 0 ? `<tr><td>Kode unik</td><td>${formatRupiah(calc.uniqueCode)}</td></tr>` : ''}
+                ${calc.penalty > 0 ? `<tr><td>Denda ${calc.lateDays} hari</td><td>${formatRupiah(calc.penalty)}</td></tr>` : ''}
+                <tr class="print-grand"><th>Total</th><th>${formatRupiah(calc.totalAmount)}</th></tr>
+            </table>
+            <p class="print-foot">Dicetak ${escapeHtml(formatDisplayDateTime(new Date()))} — PICIQUW</p>
+        </div>`;
+
+    area.classList.remove('hidden');
+    document.body.classList.add('printing-invoice');
+
+    const cleanup = () => {
+        area.classList.add('hidden');
+        area.innerHTML = '';
+        document.body.classList.remove('printing-invoice');
+        window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+
+    setTimeout(() => {
+        window.print();
+        setTimeout(cleanup, 1500);
+    }, 60);
+}
+
+// ==================== PENGINGAT TAGIHAN VIA LINE ====================
+function buildInvoiceReminderText(inv) {
+    const calc = calculateInvoicePenalty(inv);
+    const shareUrl = `${window.location.origin}${window.location.pathname}?kode=${encodeURIComponent(inv.invoice_code)}`;
+    const deadline = formatDisplayDateTime(calc.deadlineDate);
+
+    return [
+        `Halo ${inv.customer_name || 'Kak'}! 👋`,
+        '',
+        'Pengingat tagihan PICIQUW:',
+        `• Kode: ${inv.invoice_code}`,
+        `• Total: ${formatRupiah(calc.totalAmount)}`,
+        `• Batas bayar tanpa denda: ${deadline}`,
+        '',
+        `Cek & upload bukti bayar di sini:\n${shareUrl}`,
+        '',
+        'Kalau sudah transfer, kirim screenshot buktinya biar langsung kami proses ✨'
+    ].join('\n');
+}
+
+function remindInvoiceViaLine(code) {
+    const inv = findInvoiceForPrint(code);
+    if (!inv) {
+        showToast('Data tagihan tidak ditemukan.', 'error');
+        return;
+    }
+
+    const text = buildInvoiceReminderText(inv);
+    const url = `https://line.me/R/msg/text/?${encodeURIComponent(text)}`;
+    const win = window.open(url, '_blank', 'noopener');
+
+    if (!win) {
+        copyText(text, 'LINE tidak bisa dibuka otomatis — pesan pengingat sudah disalin, tempel di chat customer.');
+        return;
+    }
+
+    showToast('LINE dibuka dengan pesan pengingat. Pilih chat customer lalu kirim.');
+}
+
+// PWA: cache aset statis supaya situs tetap terbuka saat sinyal jelek.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(err => {
+            console.warn('Service worker gagal didaftarkan:', err?.message || err);
+        });
+    });
 }
 
 window.addEventListener('DOMContentLoaded', initApp);
