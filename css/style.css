@@ -95,6 +95,49 @@ button:not(:disabled):active {
     }
 }
 
+/* ==================== MENU NAVIGASI DI HP ====================
+   Di layar kecil menu tampil 2 kolom. Supaya rapi, tiap tombol dibuat
+   sama tinggi, ikon & tulisan rata kiri, dan sudutnya tidak terlalu bulat
+   (bukan oval panjang seperti sebelumnya). */
+@media (max-width: 639px) {
+    nav[aria-label="Menu Utama"] {
+        gap: 0.5rem;
+    }
+
+    .nav-pill {
+        justify-content: flex-start;
+        min-height: 2.5rem;
+        padding: 0.5rem 0.75rem;
+        border-radius: 0.75rem;
+        font-size: 0.75rem;
+        line-height: 1.2;
+        gap: 0.5rem;
+        background-color: #FBF7FF;
+        border: 1px solid #F3E8FF;
+    }
+
+    /* Tombol halaman yang sedang dibuka tetap paling menonjol */
+    .nav-pill.bg-lilac-500 {
+        background-color: #9F67EC;
+        border-color: #9F67EC;
+        box-shadow: 0 6px 14px -6px rgba(159, 103, 236, 0.65);
+    }
+}
+
+/* Layar sangat kecil (HP lama): kecilkan sedikit agar tidak terpotong */
+@media (max-width: 359px) {
+    .nav-pill {
+        padding: 0.5rem 0.45rem;
+        font-size: 0.7rem;
+        gap: 0.35rem;
+    }
+
+    .nav-pill i {
+        width: 0.8rem;
+        height: 0.8rem;
+    }
+}
+
 /* ===== Logo & watermark ===== */
 /* Selama gambar logo sedang dicoba ulang, sembunyikan ikon "gambar rusak" bawaan browser */
 img[data-logo-state] { visibility: hidden; }
