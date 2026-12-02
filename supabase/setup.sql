@@ -1355,14 +1355,18 @@ create trigger trg_invoice_unique_code
     for each row execute function public.assign_invoice_unique_code();
 
 -- 4i-1c-2b. RPC lama untuk tagihan manual (opsional, dipakai kalau admin butuh
---           membuat tagihan tanpa membuka form).
+--           membuat tagihan tanpa membuka form). Versi baru menerima email akun
+--           customer supaya tagihan langsung muncul di halaman "Pesanan Saya".
+drop function if exists public.create_manual_invoice(text, text, text, numeric, text, boolean);
+
 create or replace function public.create_manual_invoice(
-    p_customer_name text,
-    p_batch_info    text,
-    p_items_desc    text,
-    p_amount        numeric,
-    p_admin_note    text default '',
-    p_unique_code   boolean default true
+    p_customer_name  text,
+    p_batch_info     text,
+    p_items_desc     text,
+    p_amount         numeric,
+    p_admin_note     text default '',
+    p_unique_code    boolean default true,
+    p_customer_email text default null
 )
 returns text
 language plpgsql
@@ -1376,6 +1380,7 @@ declare
     v_note   text := left(btrim(coalesce(p_admin_note, '')), 300);
     v_amount numeric := greatest(0, round(coalesce(p_amount, 0)));
     v_unique integer := 0;
+    v_user   uuid;
     v_seed   integer := floor(random() * 99)::integer;
     v_try    integer := 0;
     v_code   text;
@@ -1401,6 +1406,19 @@ begin
         end if;
     end loop;
 
+    -- Kalau email customer diisi, tagihan diikat ke akun tersebut.
+    if coalesce(btrim(p_customer_email), '') <> '' then
+        select p.user_id into v_user
+          from public.profiles p
+         where lower(p.email) = lower(btrim(p_customer_email))
+         limit 1;
+
+        if v_user is null then
+            raise exception 'Akun customer dengan email % tidak ditemukan.', btrim(p_customer_email)
+                using errcode = 'P0001';
+        end if;
+    end if;
+
     if p_unique_code then
         perform pg_advisory_xact_lock(hashtext('piciquw_unique_code'));
         for v_try in 1..99 loop
@@ -1414,8 +1432,8 @@ begin
         v_amount := v_amount + v_unique;
     end if;
 
-    insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc, admin_note, unique_code)
-    values (v_code, v_name, coalesce(nullif(v_batch, ''), 'Manual'), v_amount, 'Belum Bayar', v_desc, v_note, v_unique);
+    insert into public.invoices (invoice_code, customer_name, batch_info, amount, status, items_desc, admin_note, unique_code, user_id)
+    values (v_code, v_name, coalesce(nullif(v_batch, ''), 'Manual'), v_amount, 'Belum Bayar', v_desc, v_note, v_unique, v_user);
 
     insert into public.audit_log (actor_email, table_name, action, row_id, summary)
     values (coalesce(auth.jwt() ->> 'email', 'admin'), 'invoices', 'insert', v_code, 'Tagihan manual dibuat');
@@ -1424,8 +1442,8 @@ begin
 end;
 $$;
 
-revoke all on function public.create_manual_invoice(text, text, text, numeric, text, boolean) from public, anon;
-grant execute on function public.create_manual_invoice(text, text, text, numeric, text, boolean) to authenticated;
+revoke all on function public.create_manual_invoice(text, text, text, numeric, text, boolean, text) from public, anon;
+grant execute on function public.create_manual_invoice(text, text, text, numeric, text, boolean, text) to authenticated;
 
 -- 4i-1c-3. Apakah jadwal pembatalan otomatis (pg_cron) aktif? Dipakai badge dashboard admin.
 create or replace function public.order_cron_status()

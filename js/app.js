@@ -2122,6 +2122,7 @@ function renderAdminInvoices() {
                             </div>
                             <div class="text-sm font-extrabold text-slate-800 mt-0.5">${escapeHtml(inv.customer_name)}</div>
                             <div class="text-[11px] text-slate-400 font-semibold">${escapeHtml(inv.batch_info || 'Pesanan PICIQUW')} &bull; Input: ${formatDisplayDateTime(calc.startDate)}</div>
+                            ${getCustomerEmailForUserId(inv.user_id) ? `<div class="text-[11px] font-bold text-lilac-600 flex items-center gap-1 mt-0.5"><i data-lucide="user-check" class="w-3 h-3"></i> Akun: ${escapeHtml(getCustomerEmailForUserId(inv.user_id))}</div>` : ''}
                             <div class="mt-1.5">${getDeliveryBadgeHtml(inv.delivery_option)}</div>
                         </div>
                         ${getInvoiceStatusBadgeHtml(inv.status)}
@@ -2689,10 +2690,50 @@ function toLocalDatetimeInputValue(dateObj) {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+// Daftar akun customer untuk datalist "Hubungkan ke Akun Customer".
+function getCustomerProfileByEmail(email) {
+    const key = String(email || '').trim().toLowerCase();
+    if (!key) return null;
+    return (state.profiles || []).find(p => (p.email || '').toLowerCase() === key) || null;
+}
+
+function getCustomerEmailForUserId(userId) {
+    if (!userId) return '';
+    const profile = (state.profiles || []).find(p => p.user_id === userId);
+    return profile ? (profile.email || '') : '';
+}
+
+function renderInvoiceCustomerOptions(currentEmail = '') {
+    const list = document.getElementById('invoice-customer-options');
+    if (!list) return;
+
+    const profiles = (state.profiles || [])
+        .filter(p => (p.email || '').trim() !== '')
+        .slice()
+        .sort((a, b) => (a.email || '').localeCompare(b.email || ''));
+
+    list.innerHTML = profiles.map(p => {
+        const name = (p.full_name || '').trim();
+        return `<option value="${escapeHtml(p.email)}">${escapeHtml(name || 'Customer')}</option>`;
+    }).join('');
+
+    const input = document.getElementById('inv-customer-email-input');
+    if (input) input.value = currentEmail || '';
+
+    const note = document.getElementById('inv-customer-link-note');
+    if (note) {
+        const known = profiles.length;
+        note.innerHTML = known > 0
+            ? `Ketik atau pilih dari <strong>${known} akun customer</strong> yang sudah daftar. Tagihan langsung muncul di halaman <strong>Pesanan Saya</strong> mereka tanpa perlu menulis kode. Kosongkan untuk tagihan tanpa akun.`
+            : 'Belum ada akun customer terdaftar. Kosongkan kolom ini untuk membuat tagihan tanpa akun.';
+    }
+}
+
 function openInvoiceModal() {
     document.getElementById('invoice-modal-title').textContent = 'Buat Kode Tagihan Baru';
     document.getElementById('edit-invoice-id').value = '';
     generateRandomInvoiceCode();
+    renderInvoiceCustomerOptions('');
     document.getElementById('inv-customer-input').value = '';
     document.getElementById('inv-batch-input').value = '';
     document.getElementById('inv-amount-input').value = '';
@@ -2714,6 +2755,7 @@ function openEditInvoiceModal(id) {
     document.getElementById('edit-invoice-id').value = inv.id;
     document.getElementById('inv-code-input').value = inv.invoice_code;
     document.getElementById('inv-customer-input').value = inv.customer_name || '';
+    renderInvoiceCustomerOptions(getCustomerEmailForUserId(inv.user_id));
     document.getElementById('inv-batch-input').value = inv.batch_info || '';
     document.getElementById('inv-amount-input').value = inv.amount || 0;
     document.getElementById('inv-status-input').value = inv.status || 'Belum Bayar';
@@ -2770,6 +2812,24 @@ async function handleSaveInvoice(e) {
         payload.penalty_amount = 0;
     }
 
+    // Hubungkan tagihan ke akun customer (kalau email diisi), supaya otomatis muncul
+    // di halaman "Pesanan Saya" miliknya tanpa perlu mengetik kode tagihan.
+    const customerEmail = (document.getElementById('inv-customer-email-input')?.value || '').trim();
+    if (customerEmail) {
+        const profile = getCustomerProfileByEmail(customerEmail);
+        if (!profile) {
+            showToast(`Akun customer dengan email ${customerEmail} tidak ditemukan. Minta customer mendaftar dulu, atau kosongkan kolom akun.`, 'error');
+            return;
+        }
+        payload.user_id = profile.user_id;
+        if (!payload.customer_name && (profile.full_name || '').trim()) payload.customer_name = profile.full_name.trim();
+    } else if (existingInv && existingInv.user_id) {
+        // Edit tanpa mengubah kolom akun: jangan sampai tautannya hilang.
+        payload.user_id = existingInv.user_id;
+    } else {
+        payload.user_id = null;
+    }
+
     closeModal('invoice-modal');
 
     const { error } = id
@@ -2781,7 +2841,9 @@ async function handleSaveInvoice(e) {
         showToast('Gagal menyimpan tagihan (pastikan kode unik & kolom SQL sudah dibuat).', 'error');
     } else {
         await fetchAllData();
-        showToast(`Tagihan ${payload.invoice_code} berhasil disimpan!`);
+        showToast(payload.user_id
+            ? `Tagihan ${payload.invoice_code} tersimpan & sudah muncul di Pesanan Saya customer.`
+            : `Tagihan ${payload.invoice_code} berhasil disimpan!`);
     }
 }
 
