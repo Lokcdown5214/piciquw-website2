@@ -116,6 +116,18 @@ button:not(:disabled):active {
         border: 1px solid #F3E8FF;
     }
 
+    /* Menu bisa disembunyikan user lewat tombol di kanan atas (khusus HP) */
+    #main-nav.nav-collapsed {
+        display: none;
+    }
+
+    /* Kalau jumlah menu ganjil, tombol terakhir berdiri sendiri di tengah baris */
+    #main-nav .nav-pill.nav-last {
+        grid-column: 1 / -1;
+        justify-self: center;
+        width: calc(50% - 0.25rem);
+    }
+
     /* Tombol halaman yang sedang dibuka tetap paling menonjol */
     .nav-pill.bg-lilac-500 {
         background-color: #9F67EC;

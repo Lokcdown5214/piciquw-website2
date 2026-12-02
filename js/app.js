@@ -131,6 +131,51 @@ async function fetchMyInvoices() {
     }
 }
 
+// ==================== MENU NAVIGASI DI HP ====================
+// Dua hal diatur di sini:
+// 1. Kalau jumlah menu yang tampil ganjil, tombol terakhir diletakkan di tengah.
+// 2. User bisa menyembunyikan / menampilkan menu di HP (diingat di perangkat ini).
+const MOBILE_NAV_KEY = 'piciquw-nav-hidden';
+
+function readMobileNavHidden() {
+    try { return localStorage.getItem(MOBILE_NAV_KEY) === '1'; } catch (err) { return false; }
+}
+
+function applyMobileNavState(hidden) {
+    const nav = document.getElementById('main-nav');
+    const toggle = document.getElementById('nav-toggle');
+    if (nav) nav.classList.toggle('nav-collapsed', hidden);
+    if (toggle) {
+        toggle.setAttribute('aria-expanded', hidden ? 'false' : 'true');
+        const label = hidden ? 'Tampilkan menu' : 'Sembunyikan menu';
+        toggle.setAttribute('aria-label', label);
+        toggle.title = label;
+    }
+    const showIcon = document.getElementById('nav-toggle-icon-show');
+    const hideIcon = document.getElementById('nav-toggle-icon-hide');
+    if (showIcon) showIcon.classList.toggle('hidden', !hidden);
+    if (hideIcon) hideIcon.classList.toggle('hidden', hidden);
+}
+
+function toggleMobileNav() {
+    const nav = document.getElementById('main-nav');
+    if (!nav) return;
+    const hidden = !nav.classList.contains('nav-collapsed');
+    applyMobileNavState(hidden);
+    try { localStorage.setItem(MOBILE_NAV_KEY, hidden ? '1' : '0'); } catch (err) { /* mode privat */ }
+}
+
+// Menu yang tampil bisa berkurang (Dashboard untuk admin, "Masuk" setelah login),
+// jadi hitung ulang tiap kali tampilan diperbarui.
+function updateNavLayout() {
+    const nav = document.getElementById('main-nav');
+    if (!nav) return;
+    const pills = [...nav.querySelectorAll('.nav-pill')];
+    pills.forEach(btn => btn.classList.remove('nav-last'));
+    const visible = pills.filter(btn => !btn.classList.contains('hidden'));
+    if (visible.length % 2 === 1) visible[visible.length - 1].classList.add('nav-last');
+}
+
 function renderAccountUI() {
     const label = document.getElementById('nav-account-label');
     const nav = document.getElementById('nav-account');
@@ -181,6 +226,7 @@ function applySiteMetadata() {
 
 async function initApp() {
     document.getElementById('year').textContent = new Date().getFullYear();
+    applyMobileNavState(readMobileNavHidden());
     renderQnaPills();
     renderQnaSection();
     renderSocialContacts();
@@ -1312,6 +1358,7 @@ function renderAll() {
     renderQnaPills();
     renderDashboard();
     renderAccountUI();
+    updateNavLayout();
     renderOrdersPage();
     renderTestimonials();
     renderSiteAnnouncement();

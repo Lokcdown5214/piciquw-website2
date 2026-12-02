@@ -44,8 +44,8 @@
     <script src="js/config.js?v=9"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=15">
-    <link rel="stylesheet" href="css/style.css?v=4">
+    <link rel="stylesheet" href="css/tailwind.css?v=16">
+    <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
 
@@ -153,7 +153,7 @@
 
     <!-- Top Navigation Bar -->
     <header class="relative z-20 pt-4 sm:pt-5 px-4 sm:px-8">
-        <div class="max-w-7xl mx-auto bg-white/95 backdrop-blur-md border-2 border-lilac-100 rounded-3xl sm:rounded-full p-3 sm:px-7 sm:py-3 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
+        <div class="relative max-w-7xl mx-auto bg-white/95 backdrop-blur-md border-2 border-lilac-100 rounded-3xl sm:rounded-full p-3 sm:px-7 sm:py-3 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
             <button onclick="switchPage('home')" class="flex items-center justify-center sm:justify-start gap-2.5 group">
                 <span class="relative w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden border-2 border-lilac-200 bg-gradient-to-br from-lilac-200 to-tosca-200 text-lilac-700 flex items-center justify-center font-display font-black text-sm sm:text-base shadow-sm group-hover:scale-105 transition shrink-0">
                     <img
@@ -173,7 +173,14 @@
                 </span>
             </button>
 
-            <nav aria-label="Menu Utama" class="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+            <!-- Tombol buka/tutup menu, hanya di HP. Pilihan user diingat di perangkat ini. -->
+            <button type="button" id="nav-toggle" onclick="toggleMobileNav()" aria-controls="main-nav" aria-expanded="true" aria-label="Sembunyikan menu" title="Sembunyikan menu"
+                class="sm:hidden absolute right-3 top-3 w-10 h-10 rounded-full border-2 border-lilac-100 bg-white text-lilac-600 flex items-center justify-center shadow-sm transition hover:bg-lilac-50">
+                <span id="nav-toggle-icon-hide" class="flex"><i data-lucide="chevron-up" class="w-4 h-4"></i></span>
+                <span id="nav-toggle-icon-show" class="hidden"><i data-lucide="menu" class="w-4 h-4"></i></span>
+            </button>
+
+            <nav id="main-nav" aria-label="Menu Utama" class="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
                 <button onclick="switchPage('home')" data-nav="home" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-extrabold transition flex items-center gap-1 sm:gap-1.5 bg-lilac-500 text-white shadow-sm">
                     <i data-lucide="home" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
                     <span>Beranda</span>
@@ -2853,6 +2860,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=43" defer></script>
+    <script src="js/app.js?v=44" defer></script>
 </body>
 </html>
