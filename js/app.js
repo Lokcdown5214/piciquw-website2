@@ -880,6 +880,7 @@ function setActiveNavPill(navKey) {
 function switchPage(page, scrollTop = true) {
     state.currentPage = page;
     document.getElementById('page-home').classList.toggle('hidden', page !== 'home');
+    document.getElementById('page-layanan').classList.toggle('hidden', page !== 'layanan');
     document.getElementById('page-tracker').classList.toggle('hidden', page !== 'tracker');
     document.getElementById('page-billing').classList.toggle('hidden', page !== 'billing');
     document.getElementById('page-market').classList.toggle('hidden', page !== 'market');
