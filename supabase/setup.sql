@@ -103,6 +103,11 @@ create table if not exists public.country_settings (
     coming_soon  boolean not null default false
 );
 
+-- 1b-2. Kurs & ongkir kalkulator harga yang bisa diubah admin dari website.
+-- NULL = pakai nilai bawaan di js/config.js (SIM_COUNTRY_RATES).
+alter table public.country_settings add column if not exists kurs numeric;
+alter table public.country_settings add column if not exists ongkir_per_item numeric;
+
 -- 1c. Pengaturan pembayaran (QRIS, rekening, catatan) — satu baris dengan id = 'default'
 create table if not exists public.payment_settings (
     id               text primary key,

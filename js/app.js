@@ -12,6 +12,7 @@ let state = {
     myInvoices: [],             // tagihan milik customer yang login
     authMode: 'login',          // 'login' | 'register' di modal akun customer
     comingSoonMap: { KR: false, CH: false, JP: true, THAI: true },
+    simOverrides: {},           // kurs & ongkir kalkulator yang diubah admin (tabel country_settings)
     batches: [],
     invoices: [],
     products: [],
@@ -822,6 +823,11 @@ async function fetchAllData() {
         if (settingsRes.data) {
             settingsRes.data.forEach(row => {
                 state.comingSoonMap[row.country] = row.coming_soon;
+                // Kurs & ongkir boleh kosong (database lama): kalau kosong, pakai nilai di config.js.
+                state.simOverrides[row.country] = {
+                    kurs: row.kurs == null ? null : Number(row.kurs),
+                    perItem: row.ongkir_per_item == null ? null : Number(row.ongkir_per_item)
+                };
             });
         }
         if (paymentRes.data) {
@@ -2378,10 +2384,28 @@ function getSimulationState() {
     return state.simulation;
 }
 
+// Kurs & ongkir bisa diubah admin lewat Pengaturan Negara (tabel country_settings).
+// Nilai di database menang; kalau kosong, pakai SIM_COUNTRY_RATES di config.js.
+function getSimulationRates(code) {
+    const base = SIM_COUNTRY_RATES[code];
+    if (!base) return null;
+    const override = (state.simOverrides || {})[code] || {};
+    const hasKurs = Number(override.kurs) > 0;
+    const hasPerItem = override.perItem != null
+        && Number.isFinite(Number(override.perItem))
+        && Number(override.perItem) >= 0;
+    return {
+        ...base,
+        kurs: hasKurs ? Number(override.kurs) : base.kurs,
+        perItem: hasPerItem ? Number(override.perItem) : base.perItem,
+        custom: hasKurs || hasPerItem
+    };
+}
+
 function getSimulationCountry() {
     const sim = getSimulationState();
     const code = SIM_COUNTRY_RATES[sim.country] ? sim.country : 'KR';
-    return { code, ...SIM_COUNTRY_RATES[code] };
+    return { code, ...getSimulationRates(code) };
 }
 
 function formatSimulationNumber(digits) {
@@ -5529,7 +5553,70 @@ async function toggleCountryComingSoon(countryCode = state.selectedCountry) {
 
 function openSettingsModal() {
     renderSettingsCountryList();
+    renderSettingsRateForm();
     openModal('settings-modal');
+}
+
+// --- Kurs & ongkir kalkulator (disimpan di country_settings) ---
+function getSettingsRateCountry() {
+    return document.getElementById('settings-rate-country')?.value || 'KR';
+}
+
+function renderSettingsRateForm() {
+    const select = document.getElementById('settings-rate-country');
+    if (!select) return;
+
+    if (!select.options.length) {
+        select.innerHTML = Object.entries(SIM_COUNTRY_RATES)
+            .map(([code, info]) => `<option value="${code}">${escapeHtml(info.name)}</option>`)
+            .join('');
+    }
+
+    const code = SIM_COUNTRY_RATES[getSettingsRateCountry()] ? getSettingsRateCountry() : 'KR';
+    const rates = getSimulationRates(code);
+
+    const kursInput = document.getElementById('settings-rate-kurs');
+    const ongkirInput = document.getElementById('settings-rate-ongkir');
+    if (kursInput) kursInput.value = rates.kurs;
+    if (ongkirInput) ongkirInput.value = rates.perItem;
+
+    const hint = document.getElementById('settings-rate-kurs-hint');
+    if (hint) hint.textContent = `${rates.symbol}1 = ${formatRupiah(rates.kurs)}`;
+
+    const status = document.getElementById('settings-rate-status');
+    if (status) status.textContent = rates.custom ? 'Nilai khusus admin' : 'Nilai bawaan';
+}
+
+async function saveCountryRate(reset = false) {
+    if (!state.user || !sb) {
+        showToast('Masuk sebagai admin dulu untuk mengubah kurs.', 'error');
+        return;
+    }
+
+    const code = SIM_COUNTRY_RATES[getSettingsRateCountry()] ? getSettingsRateCountry() : 'KR';
+    const base = SIM_COUNTRY_RATES[code];
+
+    let kurs = base.kurs;
+    let perItem = base.perItem;
+
+    if (!reset) {
+        kurs = Number(document.getElementById('settings-rate-kurs')?.value);
+        perItem = Number(document.getElementById('settings-rate-ongkir')?.value);
+        if (!(kurs > 0)) return showToast('Kurs harus lebih dari 0.', 'error');
+        if (!(perItem >= 0)) return showToast('Ongkir tidak boleh negatif.', 'error');
+    }
+
+    const { error } = await sb.from('country_settings').upsert({ country: code, kurs, ongkir_per_item: perItem });
+
+    if (error) {
+        showToast('Gagal menyimpan kurs. Pastikan kolom kurs sudah ada di database.', 'error');
+        return;
+    }
+
+    state.simOverrides[code] = { kurs, perItem };
+    renderSettingsRateForm();
+    if (!document.getElementById('page-simulasi')?.classList.contains('hidden')) renderSimulationPage();
+    showToast(`Kurs ${base.name} disimpan: ${base.symbol}1 = ${formatRupiah(kurs)}`);
 }
 
 function renderSettingsCountryList() {
