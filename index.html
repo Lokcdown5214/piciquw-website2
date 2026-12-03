@@ -44,7 +44,7 @@
     <script src="js/config.js?v=13"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=24">
+    <link rel="stylesheet" href="css/tailwind.css?v=25">
     <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -255,6 +255,10 @@
                 <button onclick="switchPage('market')" data-nav="market" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-orange-50">
                     <i data-lucide="store" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
                     <span>Marketplace</span>
+                </button>
+                <button onclick="switchPage('simulasi')" data-nav="simulasi" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-tosca-50">
+                    <i data-lucide="calculator" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
+                    <span>Simulasi</span>
                 </button>
                 <button onclick="switchPage('billing')" data-nav="billing" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-tosca-50">
                     <i data-lucide="receipt" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
@@ -479,53 +483,36 @@
                 </div>
             </div>
 
-            <!-- Kalkulator estimasi ongkir & berat (tarif diatur di js/config.js) -->
-            <div class="clean-card rounded-3xl p-6 sm:p-8 space-y-4">
-                <div class="flex items-start justify-between gap-3">
-                    <div>
-                        <h2 class="font-display text-xl sm:text-2xl font-black text-slate-800">Estimasi Ongkir &amp; Berat</h2>
-                        <p class="text-slate-500 text-xs sm:text-sm font-medium mt-1">Perkiraan biaya kirim berdasarkan berat paket dan negara batch.</p>
-                    </div>
-                    <div class="text-3xl sm:text-4xl">📦</div>
+            <!-- Pintasan ke halaman Simulasi -->
+            <div class="clean-card rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                    <h2 class="font-display text-xl sm:text-2xl font-black text-slate-800">Simulasi Ongkir &amp; Total</h2>
+                    <p class="text-slate-500 text-xs sm:text-sm font-medium mt-1">Hitung perkiraan ongkir, total barang, dan estimasi tiba dalam satu halaman.</p>
+                </div>
+                <button type="button" onclick="switchPage('simulasi')" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-tosca-500 to-emerald-500 hover:from-tosca-600 hover:to-emerald-600 text-white text-sm font-extrabold shadow-md shadow-tosca-200 transition flex items-center justify-center gap-1.5 shrink-0">
+                    <i data-lucide="calculator" class="w-4 h-4"></i>
+                    <span>Buka Simulasi</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- ==================== PAGE: SIMULASI ONGKIR & TOTAL ==================== -->
+        <section id="page-simulasi" class="hidden max-w-5xl mx-auto space-y-6 sm:space-y-8">
+            <div class="text-center">
+                <div class="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-1.5 sm:py-2 rounded-full bg-white border-2 border-tosca-200 text-[11px] sm:text-xs font-extrabold text-tosca-700 mb-3.5 sm:mb-4 shadow-sm tracking-wide max-w-full">
+                    <span class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-tosca-400 animate-ping shrink-0"></span>
+                    <span class="truncate">HITUNG DULU, BARU CHECKOUT ✨</span>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                    <label class="block">
-                        <span class="block text-xs font-bold text-slate-600 mb-1.5">Negara batch</span>
-                        <select id="ship-calc-country" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-400 outline-none text-sm font-bold text-slate-800">
-                            <option value="KR">Batch KR (Korea)</option>
-                            <option value="CH">Batch CH (China)</option>
-                            <option value="JP">Batch JP (Jepang)</option>
-                            <option value="THAI">Batch THAI (Thailand)</option>
-                        </select>
-                    </label>
-                    <label class="block">
-                        <span class="block text-xs font-bold text-slate-600 mb-1.5">Berat paket (gram)</span>
-                        <input id="ship-calc-weight" type="number" min="100" max="30000" step="50" value="500" inputmode="numeric" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-400 outline-none text-sm font-bold text-slate-800">
-                    </label>
-                </div>
-
-                <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                    <button type="button" onclick="calculateShippingEstimate()" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-tosca-500 to-emerald-500 hover:from-tosca-600 hover:to-emerald-600 text-white text-sm font-extrabold shadow-md shadow-tosca-200 transition flex items-center justify-center gap-1.5 shrink-0">
-                        <i data-lucide="calculator" class="w-4 h-4"></i>
-                        <span>Hitung Estimasi</span>
-                    </button>
-                    <p class="text-[11px] text-slate-400 font-semibold leading-relaxed">Estimasi internal, bukan tagihan resmi. Ongkir final dihitung Shopee saat checkout link packing.</p>
-                </div>
-
-                <div id="ship-calc-result" class="hidden rounded-2xl bg-gradient-to-br from-lilac-50 to-tosca-50 border-2 border-lilac-100 p-4 sm:p-5"></div>
+                <h1 class="font-display text-3xl sm:text-5xl font-black tracking-wide bg-gradient-to-r from-lilac-600 via-purple-500 to-tosca-500 bg-clip-text text-transparent pb-1 sm:pb-2">
+                    Simulasi Ongkir &amp; Total
+                </h1>
+                <p class="text-slate-600 text-sm sm:text-base max-w-xl mx-auto mt-1 font-medium leading-relaxed px-1">
+                    Pilih negara batch, isi perkiraan berat, dan centang produk yang mau dibeli. Total serta estimasi tibanya langsung muncul.
+                </p>
             </div>
 
-            <!-- Simulasi total: produk + ongkir + estimasi tiba -->
             <div class="clean-card rounded-3xl p-6 sm:p-8 space-y-4">
-                <div class="flex items-start justify-between gap-3">
-                    <div>
-                        <h2 class="font-display text-xl sm:text-2xl font-black text-slate-800">Simulasi Total Jastip</h2>
-                        <p class="text-slate-500 text-xs sm:text-sm font-medium mt-1">Pilih produk, isi perkiraan berat, lihat total dan estimasi tibanya sebelum chat admin.</p>
-                    </div>
-                    <div class="text-3xl sm:text-4xl">🧮</div>
-                </div>
-
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                     <label class="block">
                         <span class="block text-xs font-bold text-slate-600 mb-1.5">Negara batch</span>
@@ -543,14 +530,26 @@
                 </div>
 
                 <div>
-                    <p class="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">Pilih produk (opsional)</p>
-                    <div id="sim-products" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1"></div>
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <p class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Pilih produk (opsional)</p>
+                        <button type="button" onclick="clearSimulationProducts()" class="text-[11px] font-extrabold text-slate-400 hover:text-rose-500 transition">Kosongkan</button>
+                    </div>
+                    <div id="sim-products" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-80 overflow-y-auto pr-1"></div>
+                    <p class="text-[11px] text-slate-400 font-medium mt-2">Tidak memilih produk? Hasilnya hanya perkiraan ongkir.</p>
                 </div>
 
                 <div id="sim-result" class="hidden rounded-2xl bg-gradient-to-br from-lilac-50 to-tosca-50 border-2 border-lilac-100 p-4 sm:p-5"></div>
 
-                <p class="text-[11px] text-slate-400 font-semibold leading-relaxed">Simulasi ini perkiraan internal, bukan tagihan resmi. Tagihan dibuat setelah pesanan dikonfirmasi admin.</p>
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <button type="button" onclick="switchPage('market')" class="px-5 py-3 rounded-2xl bg-white border-2 border-orange-200 hover:bg-orange-50 text-orange-700 text-sm font-extrabold transition flex items-center justify-center gap-1.5 shrink-0">
+                        <i data-lucide="store" class="w-4 h-4"></i>
+                        <span>Lihat Katalog</span>
+                    </button>
+                    <p class="text-[11px] text-slate-400 font-semibold leading-relaxed">Estimasi internal, bukan tagihan resmi. Ongkir &amp; berat final dihitung saat packing/checkout Shopee.</p>
+                </div>
             </div>
+        </section>
+
         </section>
 
         <!-- ==================== PAGE 2: BATCH TRACKER ==================== -->
@@ -3344,6 +3343,6 @@
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
     <script src="js/vendor/qrcode.bundle.js?v=1" defer></script>
-    <script src="js/app.js?v=62" defer></script>
+    <script src="js/app.js?v=63" defer></script>
 </body>
 </html>

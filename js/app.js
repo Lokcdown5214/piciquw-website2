@@ -1364,6 +1364,8 @@ function switchPage(page, scrollTop = true) {
     state.currentPage = page;
     document.getElementById('page-home').classList.toggle('hidden', page !== 'home');
     document.getElementById('page-layanan').classList.toggle('hidden', page !== 'layanan');
+    const simulationPage = document.getElementById('page-simulasi');
+    if (simulationPage) simulationPage.classList.toggle('hidden', page !== 'simulasi');
     document.getElementById('page-tracker').classList.toggle('hidden', page !== 'tracker');
     document.getElementById('page-billing').classList.toggle('hidden', page !== 'billing');
     document.getElementById('page-market').classList.toggle('hidden', page !== 'market');
@@ -1380,7 +1382,7 @@ function switchPage(page, scrollTop = true) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    if (page === 'layanan') {
+    if (page === 'simulasi') {
         renderSimulationProducts();
         renderSimulationResult();
     }
@@ -2271,38 +2273,6 @@ async function shareInvoiceCard(code) {
     }
 }
 
-// ==================== ESTIMASI TIBA BATCH ====================
-function getBatchEta(batch) {
-    if (!batch) return null;
-
-    if (batch.status === 'Done') {
-        return { label: 'Paket sudah sampai di customer 🎉', classes: 'text-emerald-600', icon: 'package-check' };
-    }
-
-    const rates = (typeof SHIPPING_ESTIMATE === 'object' && SHIPPING_ESTIMATE) ? SHIPPING_ESTIMATE[batch.country] : null;
-    const etaDays = Number(rates && rates.etaDays) || 0;
-    const created = new Date(batch.created_at || 0);
-    if (!etaDays || Number.isNaN(created.getTime())) return null;
-
-    const arrival = new Date(created.getTime() + etaDays * DAY_IN_MS);
-    const daysLeft = Math.ceil((arrival.getTime() - Date.now()) / DAY_IN_MS);
-    const arrivalText = arrival.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-
-    if (daysLeft > 0) {
-        return {
-            label: `Estimasi tiba ± ${daysLeft} hari lagi (sekitar ${arrivalText})`,
-            classes: 'text-lilac-700',
-            icon: 'calendar-clock'
-        };
-    }
-
-    return {
-        label: 'Estimasi tiba sudah lewat — menunggu update admin',
-        classes: 'text-amber-600',
-        icon: 'clock-alert'
-    };
-}
-
 // ==================== QR VERIFIKASI TAGIHAN ====================
 function getInvoiceVerifyUrl(code) {
     return `${getSiteBase()}/index.html?verify=${encodeURIComponent(code)}`;
@@ -3007,7 +2977,6 @@ function renderBatches() {
         const badgeStyle = getStatusBadgeStyle(batch.status);
         const progressPercent = Math.round(((currentStep - 1) / (stepsMeta.length - 1)) * 100);
         const hasNote = Boolean(batch.note && batch.note.trim());
-        const eta = getBatchEta(batch);
 
         return `
             <article class="clean-card rounded-3xl p-5 sm:p-8 h-full transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-5 sm:gap-6">
@@ -3030,10 +2999,6 @@ function renderBatches() {
                         </span>
                     </div>
 
-                    ${eta ? `<p class="text-[11px] sm:text-xs font-extrabold ${eta.classes} flex items-center gap-1.5 -mt-2">
-                        <i data-lucide="${eta.icon}" class="w-3.5 h-3.5 shrink-0"></i>
-                        <span>${escapeHtml(eta.label)}</span>
-                    </p>` : ''}
 
                     <!-- 7-Step Spacious Visual Tracker with Progress Line -->
                     <div class="bg-slate-50/95 p-4 sm:p-6 rounded-3xl border border-slate-200/80">
@@ -3154,49 +3119,11 @@ function setStatusFilter(status) {
 // ==================== KALKULATOR ESTIMASI ONGKIR ====================
 // Tarif ada di js/config.js (SHIPPING_ESTIMATE) dan hanya perkiraan: ongkir
 // sebenarnya dihitung Shopee saat checkout link packing.
-function calculateShippingEstimate() {
-    const countrySelect = document.getElementById('ship-calc-country');
-    const weightInput = document.getElementById('ship-calc-weight');
-    const result = document.getElementById('ship-calc-result');
-    if (!countrySelect || !weightInput || !result) return;
-
-    const code = countrySelect.value;
-    const rates = (typeof SHIPPING_ESTIMATE === 'object' && SHIPPING_ESTIMATE) ? SHIPPING_ESTIMATE[code] : null;
-    const grams = Math.round(Number(weightInput.value) || 0);
-
-    if (!rates) {
-        showToast('Tarif negara ini belum diatur.', 'error');
-        return;
-    }
-    if (grams < 100 || grams > 30000) {
-        showToast('Berat harus antara 100 gram dan 30 kg.', 'error');
-        return;
-    }
-
-    const billableKg = Math.max(1, Math.ceil(grams / 1000));
-    const base = Math.round(Number(rates.base) || 0);
-    const perKg = Math.round(Number(rates.perKg) || 0);
-    const total = base + perKg * billableKg;
-    const country = COUNTRIES.find(c => c.code === code);
-
-    result.innerHTML = `
-        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-            <div class="space-y-1">
-                <p class="text-[11px] font-extrabold uppercase tracking-wider text-lilac-600">Estimasi total</p>
-                <p class="font-display text-2xl sm:text-3xl font-black text-slate-800">${formatRupiah(total)}</p>
-                <p class="text-[11px] sm:text-xs font-semibold text-slate-500">
-                    ${escapeHtml(country ? country.name : code)} &middot; ${grams} gram (dihitung ${billableKg} kg)
-                </p>
-            </div>
-            <div class="text-[11px] text-slate-500 font-semibold space-y-0.5 sm:text-right">
-                <p>Ongkir dasar: ${formatRupiah(base)}</p>
-                <p>Per kg: ${formatRupiah(perKg)}</p>
-            </div>
-        </div>
-        <p class="text-[11px] text-slate-400 font-semibold mt-3">Berat dibulatkan ke atas per kilogram (minimal 1 kg). Estimasi ini belum termasuk biaya packing Shopee.</p>
-    `;
-    result.classList.remove('hidden');
-    lucide.createIcons();
+function clearSimulationProducts() {
+    const sim = getSimulationState();
+    sim.items = {};
+    renderSimulationProducts();
+    renderSimulationResult();
 }
 
 function updateFilterPillsUI() {

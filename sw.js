@@ -1,6 +1,6 @@
 // Service worker PICIQUW: simpan aset statis supaya situs tetap terbuka saat sinyal jelek.
 // Halaman HTML tetap diambil dari jaringan lebih dulu, jadi perubahan konten tidak tertahan cache.
-const CACHE_NAME = 'piciquw-v19';
+const CACHE_NAME = 'piciquw-v20';
 const PRECACHE = [
     './',
     './index.html',
