@@ -12,6 +12,17 @@ const PROOF_BUCKET = "piciquw-proofs";
 // Kosongkan kalau domainnya belum ada — situs tetap jalan normal.
 const SITE_URL = "https://lokcdown5214.github.io/piciquw-website2";
 
+// Tarif estimasi ongkir untuk kalkulator di halaman Layanan (Rupiah).
+// Angka ini HANYA perkiraan internal, bukan penawaran resmi — ongkir asli
+// dihitung Shopee saat checkout link packing. Silakan sesuaikan base (ongkir
+// dasar) dan perKg (tambahan per kilogram) sesuai tarif admin.
+const SHIPPING_ESTIMATE = {
+    KR:   { base: 30000, perKg: 85000 },
+    CH:   { base: 28000, perKg: 75000 },
+    JP:   { base: 32000, perKg: 95000 },
+    THAI: { base: 27000, perKg: 70000 }
+};
+
 // Konfigurasi Denda Keterlambatan
 const GRACE_PERIOD_DAYS = 3;
 const LATE_FEE_PER_DAY = 2000;

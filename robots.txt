@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+# Sitemap dibuat oleh scripts/gen-sitemap.js (bun run sitemap).
+Sitemap: https://lokcdown5214.github.io/piciquw-website2/sitemap.xml

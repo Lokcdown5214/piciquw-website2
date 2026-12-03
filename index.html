@@ -41,10 +41,10 @@
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.20.3/dist/xlsx.full.min.js"></script>
 
     <!-- Pengaturan aplikasi (dimuat di head agar siap sebelum halaman tampil) -->
-    <script src="js/config.js?v=9"></script>
+    <script src="js/config.js?v=10"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=16">
+    <link rel="stylesheet" href="css/tailwind.css?v=17">
     <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -306,6 +306,37 @@
                 </p>
             </div>
 
+            <!-- Lacak paket: ketik kode tagihan, langsung dibawa ke Batch Tracker -->
+            <div class="clean-card rounded-3xl p-5 sm:p-7 space-y-3.5">
+                <div class="flex items-start gap-3">
+                    <span class="w-11 h-11 rounded-2xl bg-gradient-to-br from-lilac-100 to-tosca-100 text-lilac-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="package-search" class="w-5 h-5"></i>
+                    </span>
+                    <div class="min-w-0">
+                        <h2 class="font-display font-black text-lg sm:text-xl text-slate-800">Lacak Paket</h2>
+                        <p class="text-xs sm:text-sm text-slate-500 font-medium mt-0.5 leading-relaxed">
+                            Masukkan kode tagihanmu — kami arahkan langsung ke Batch Tracker yang sesuai.
+                        </p>
+                    </div>
+                </div>
+                <form onsubmit="handleHomeTrackSearch(event)" class="flex flex-col sm:flex-row gap-2">
+                    <input
+                        type="text"
+                        id="home-track-code"
+                        maxlength="30"
+                        autocomplete="off"
+                        placeholder="Contoh: PCQ-7K4M-X9QA"
+                        aria-label="Kode tagihan untuk lacak paket"
+                        class="flex-1 px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-400 outline-none text-sm font-bold tracking-wide text-slate-800"
+                    >
+                    <button type="submit" id="home-track-btn" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white text-sm font-extrabold shadow-md shadow-lilac-200 transition flex items-center justify-center gap-1.5 shrink-0">
+                        <i data-lucide="search" class="w-4 h-4"></i>
+                        <span>Lacak</span>
+                    </button>
+                </form>
+                <p class="text-[11px] text-slate-400 font-semibold">Belum punya kode tagihan? Cari lewat menu <strong>Cek Tagihan</strong> pakai nama + kontak saat memesan.</p>
+            </div>
+
             <!-- Admin Quick Overview Card (Only visible when Admin is logged in) -->
             <div id="home-admin-summary" class="hidden clean-card rounded-3xl p-5 sm:p-6 border-2 border-dashed border-lilac-400 bg-gradient-to-r from-lilac-50/80 to-tosca-50/80">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -476,6 +507,43 @@
                         </span>
                     </div>
                 </div>
+            </div>
+
+            <!-- Kalkulator estimasi ongkir & berat (tarif diatur di js/config.js) -->
+            <div class="clean-card rounded-3xl p-6 sm:p-8 space-y-4">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h2 class="font-display text-xl sm:text-2xl font-black text-slate-800">Estimasi Ongkir &amp; Berat</h2>
+                        <p class="text-slate-500 text-xs sm:text-sm font-medium mt-1">Perkiraan biaya kirim berdasarkan berat paket dan negara batch.</p>
+                    </div>
+                    <div class="text-3xl sm:text-4xl">📦</div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-600 mb-1.5">Negara batch</span>
+                        <select id="ship-calc-country" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-400 outline-none text-sm font-bold text-slate-800">
+                            <option value="KR">Batch KR (Korea)</option>
+                            <option value="CH">Batch CH (China)</option>
+                            <option value="JP">Batch JP (Jepang)</option>
+                            <option value="THAI">Batch THAI (Thailand)</option>
+                        </select>
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-600 mb-1.5">Berat paket (gram)</span>
+                        <input id="ship-calc-weight" type="number" min="100" max="30000" step="50" value="500" inputmode="numeric" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-400 outline-none text-sm font-bold text-slate-800">
+                    </label>
+                </div>
+
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <button type="button" onclick="calculateShippingEstimate()" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-tosca-500 to-emerald-500 hover:from-tosca-600 hover:to-emerald-600 text-white text-sm font-extrabold shadow-md shadow-tosca-200 transition flex items-center justify-center gap-1.5 shrink-0">
+                        <i data-lucide="calculator" class="w-4 h-4"></i>
+                        <span>Hitung Estimasi</span>
+                    </button>
+                    <p class="text-[11px] text-slate-400 font-semibold leading-relaxed">Estimasi internal, bukan tagihan resmi. Ongkir final dihitung Shopee saat checkout link packing.</p>
+                </div>
+
+                <div id="ship-calc-result" class="hidden rounded-2xl bg-gradient-to-br from-lilac-50 to-tosca-50 border-2 border-lilac-100 p-4 sm:p-5"></div>
             </div>
         </section>
 
@@ -1599,6 +1667,134 @@
             </div>
         </section>
 
+        <!-- ==================== PAGE: KEBIJAKAN PRIVASI & SYARAT LAYANAN ==================== -->
+        <section id="page-legal" class="hidden max-w-4xl mx-auto space-y-6 sm:space-y-8">
+            <div class="text-center max-w-2xl mx-auto">
+                <div class="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full bg-white border-2 border-lilac-200 text-[11px] sm:text-xs font-extrabold text-lilac-700 mb-3.5 sm:mb-4 shadow-sm tracking-wide max-w-full">
+                    <i data-lucide="shield-check" class="w-3.5 h-3.5 text-tosca-500 shrink-0"></i>
+                    <span class="truncate">KEBIJAKAN &amp; KETENTUAN</span>
+                </div>
+                <h1 class="font-display text-3xl sm:text-5xl font-black tracking-wide bg-gradient-to-r from-lilac-600 via-purple-500 to-tosca-500 bg-clip-text text-transparent pb-1 sm:pb-2">
+                    Kebijakan Privasi &amp; Syarat Layanan
+                </h1>
+                <p class="text-slate-600 text-sm sm:text-base mt-1 font-medium leading-relaxed px-1">
+                    Ringkasan bagaimana data kamu dipakai dan aturan yang berlaku saat memesan di PICIQUW.
+                </p>
+                <p class="text-[11px] text-slate-400 font-bold mt-2">Terakhir diperbarui: Desember 2026</p>
+            </div>
+
+            <!-- Kebijakan Privasi -->
+            <div class="clean-card rounded-3xl p-5 sm:p-8 space-y-4">
+                <h2 class="font-display text-xl sm:text-2xl font-black text-slate-800">Kebijakan Privasi</h2>
+
+                <div class="space-y-3 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">1. Data yang kami simpan</h3>
+                        <ul class="space-y-1.5 mt-1.5">
+                            <li class="flex gap-2"><span class="text-lilac-500">•</span><span>Akun: nama panggilan, email, password terenkripsi (dikelola Supabase Auth), serta ID LINE yang kamu isi saat mendaftar.</span></li>
+                            <li class="flex gap-2"><span class="text-lilac-500">•</span><span>Pesanan: nama penerima, kontak LINE/WhatsApp, rincian barang, nominal tagihan, dan catatan pesanan.</span></li>
+                            <li class="flex gap-2"><span class="text-lilac-500">•</span><span>Pembayaran: screenshot bukti transfer dan opsi pengiriman (CO Shopee / ditimbun).</span></li>
+                            <li class="flex gap-2"><span class="text-lilac-500">•</span><span>Ulasan: komentar, rating, dan foto yang kamu kirim secara sukarela.</span></li>
+                        </ul>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">2. Cara data dipakai</h3>
+                        <p>Menampilkan tagihan dan pesananmu, memverifikasi pembayaran, mengirim pesanan, menjawab pertanyaan lewat LINE, serta menampilkan testimoni (hanya ulasan yang sudah diterbitkan admin).</p>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">3. Penyimpanan di perangkatmu</h3>
+                        <p>Situs memakai penyimpanan lokal untuk sesi login, isi keranjang, preferensi tampilan (misalnya menu yang disembunyikan), dan cache offline agar halaman tetap terbuka saat sinyal jelek. Tidak ada cookie iklan atau pelacak pihak ketiga.</p>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">4. Pihak ketiga</h3>
+                        <ul class="space-y-1.5 mt-1.5">
+                            <li class="flex gap-2"><span class="text-lilac-500">•</span><span><strong>Supabase</strong> — database, autentikasi, dan penyimpanan file.</span></li>
+                            <li class="flex gap-2"><span class="text-lilac-500">•</span><span><strong>Google / LINE</strong> — hanya jika kamu memilih masuk dengan akun tersebut.</span></li>
+                            <li class="flex gap-2"><span class="text-lilac-500">•</span><span><strong>Shopee</strong> — checkout ongkir dan pengiriman ke rumah.</span></li>
+                            <li class="flex gap-2"><span class="text-lilac-500">•</span><span><strong>GitHub Pages</strong> — hosting situs ini.</span></li>
+                        </ul>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">5. Keamanan</h3>
+                        <p>Bukti pembayaran disimpan di penyimpanan privat dan hanya dibuka lewat tautan sementara (dibuat saat dibutuhkan). Password tidak pernah kami lihat dalam bentuk asli. Jangan kirimkan password atau kode OTP kepada siapa pun, termasuk yang mengaku admin.</p>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">6. Hak kamu</h3>
+                        <p>Kamu bisa meminta salinan, koreksi, atau penghapusan data akunmu lewat LINE admin. Data tagihan yang sudah lunas tetap kami simpan selama diperlukan untuk pembukuan dan penelusuran klaim.</p>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">7. Perubahan</h3>
+                        <p>Kebijakan ini bisa diperbarui sewaktu-waktu. Versi terbaru selalu tampil di halaman ini.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Syarat Layanan -->
+            <div class="clean-card rounded-3xl p-5 sm:p-8 space-y-4">
+                <h2 class="font-display text-xl sm:text-2xl font-black text-slate-800">Syarat Layanan</h2>
+
+                <div class="space-y-3 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">1. Akun</h3>
+                        <p>Data yang kamu isi harus benar dan ID LINE aktif supaya admin bisa menghubungimu. Keamanan password ada di tanganmu; satu akun untuk satu orang.</p>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">2. Pesanan &amp; pembayaran</h3>
+                        <ul class="space-y-1.5 mt-1.5">
+                            <li class="flex gap-2"><span class="text-lilac-500">•</span><span>Pembayaran dilakukan penuh (Bayar Lunas), tanpa DP.</span></li>
+                            <li class="flex gap-2"><span class="text-lilac-500">•</span><span>Transfer harus sesuai total tagihan, termasuk kode unik 1–99 rupiah.</span></li>
+                            <li class="flex gap-2"><span class="text-lilac-500">•</span><span>QRIS tersedia untuk tagihan sampai Rp 200.000; di atas itu memakai transfer bank/e-wallet.</span></li>
+                            <li class="flex gap-2"><span class="text-lilac-500">•</span><span>Pesanan diproses setelah bukti bayar diverifikasi admin.</span></li>
+                        </ul>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">3. Denda keterlambatan</h3>
+                        <p>Setiap tagihan bebas denda 3 hari (72 jam) sejak dibuat. Setelah itu dikenakan Rp 2.000 per hari sampai tagihan dinyatakan lunas.</p>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">4. Pembatalan, refund &amp; penitipan</h3>
+                        <p>Mengikuti kebijakan yang ditampilkan di halaman <strong>QnA &amp; Kontak</strong> dan bisa berubah sesuai ketentuan admin. Untuk kasus khusus, hubungi LINE admin.</p>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">5. Pengiriman</h3>
+                        <p>Pengiriman lokal memakai checkout Shopee lewat link packing di halaman tagihan; ongkir dan estimasi waktu kirim mengikuti Shopee/ekspedisi. Barang dengan opsi ditimbun disimpan admin dan dikirim saat diminta.</p>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">6. Estimasi ongkir</h3>
+                        <p>Kalkulator di halaman Layanan hanya perkiraan internal, bukan penawaran resmi. Biaya sebenarnya muncul saat checkout Shopee.</p>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">7. Larangan</h3>
+                        <p>Memalsukan bukti pembayaran, menyalahgunakan data orang lain, atau mengganggu layanan bisa membuat pesanan dibatalkan dan akun diblokir. Admin berhak menyembunyikan ulasan yang tidak pantas.</p>
+                    </div>
+
+                    <div>
+                        <h3 class="font-extrabold text-slate-800 text-sm sm:text-base">8. Batasan tanggung jawab</h3>
+                        <p>Keterlambatan akibat bea cukai, cuaca, atau kebijakan ekspedisi di luar kendali kami bukan tanggung jawab PICIQUW, namun kami tetap membantu menelusuri.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="text-center pt-1">
+                <button type="button" onclick="switchPage('home')" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white hover:bg-lilac-50 border-2 border-lilac-200 text-lilac-700 text-xs sm:text-sm font-extrabold shadow-xs transition">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                    <span>Kembali ke Beranda</span>
+                </button>
+            </div>
+        </section>
+
     </main>
 
     <!-- Footer -->
@@ -1607,6 +1803,10 @@
             <div class="space-y-1">
                 <p class="font-medium">© <span id="year"></span> <strong class="text-lilac-600 font-extrabold">PICIQUW</strong>. All rights reserved.</p>
                 <div id="footer-social-links" class="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 text-[11px] font-bold text-slate-400"></div>
+                <button type="button" onclick="switchPage('legal')" class="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-400 hover:text-lilac-600 transition">
+                    <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+                    <span>Kebijakan Privasi &amp; Syarat Layanan</span>
+                </button>
             </div>
             <div class="flex flex-wrap items-center justify-center gap-4 sm:gap-5">
                 <span class="flex items-center gap-2 text-slate-500 font-medium">
@@ -2934,6 +3134,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=51" defer></script>
+    <script src="js/app.js?v=52" defer></script>
 </body>
 </html>

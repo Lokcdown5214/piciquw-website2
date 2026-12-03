@@ -1334,6 +1334,8 @@ function switchPage(page, scrollTop = true) {
     document.getElementById('page-market').classList.toggle('hidden', page !== 'market');
     document.getElementById('page-dashboard').classList.toggle('hidden', page !== 'dashboard');
     document.getElementById('page-help').classList.toggle('hidden', page !== 'help');
+    const legalPage = document.getElementById('page-legal');
+    if (legalPage) legalPage.classList.toggle('hidden', page !== 'legal');
     const ordersPage = document.getElementById('page-orders');
     if (ordersPage) ordersPage.classList.toggle('hidden', page !== 'orders');
 
@@ -2025,6 +2027,115 @@ function setStatusFilter(status) {
     state.statusFilter = status;
     updateFilterPillsUI();
     renderBatches();
+}
+
+// ==================== LACAK PAKET DARI BERANDA ====================
+// Kode tagihan dicek ke server, lalu Batch Tracker dibuka otomatis pada negara
+// batch pesanan itu kalau nama batchnya menyebut KR / CH / JP / THAI.
+function guessCountryFromBatchInfo(text) {
+    const upper = String(text || '').toUpperCase();
+    const codes = COUNTRIES.map(c => c.code).sort((a, b) => b.length - a.length);
+    return codes.find(code => new RegExp(`(^|[^A-Z])${code}([^A-Z]|$)`).test(upper)) || '';
+}
+
+async function handleHomeTrackSearch(event) {
+    if (event) event.preventDefault();
+
+    const input = document.getElementById('home-track-code');
+    const btn = document.getElementById('home-track-btn');
+    const code = (input?.value || '').trim().toUpperCase();
+
+    if (!code) {
+        showToast('Masukkan kode tagihan dulu ya.', 'error');
+        return;
+    }
+    if (!sb) {
+        showToast('Belum tersambung ke server. Coba lagi sebentar.', 'error');
+        return;
+    }
+
+    const originalBtn = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Mencari...'; }
+
+    try {
+        const { data, error } = await sb.rpc('get_customer_invoice', { p_code: code });
+        const invoice = Array.isArray(data) ? data[0] : data;
+
+        if (error && /terlalu banyak/i.test(error.message || '')) {
+            showToast('Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi ya.', 'error');
+            return;
+        }
+        if (error || !invoice) {
+            showToast('Kode tagihan tidak ditemukan. Cek lagi ya.', 'error');
+            return;
+        }
+
+        const country = guessCountryFromBatchInfo(invoice.batch_info);
+        switchPage('tracker');
+        if (country) selectCountry(country);
+
+        if (invoice.batch_info) showToast(`Kode ${code} — ${invoice.batch_info}`);
+        else showToast('Kode ditemukan. Pilih negara batch pesananmu di bawah ya.');
+
+        if (input) input.value = '';
+    } catch (err) {
+        console.error('Lacak paket error:', err);
+        showToast('Gagal melacak paket. Coba lagi ya.', 'error');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = originalBtn;
+            lucide.createIcons();
+        }
+    }
+}
+
+// ==================== KALKULATOR ESTIMASI ONGKIR ====================
+// Tarif ada di js/config.js (SHIPPING_ESTIMATE) dan hanya perkiraan: ongkir
+// sebenarnya dihitung Shopee saat checkout link packing.
+function calculateShippingEstimate() {
+    const countrySelect = document.getElementById('ship-calc-country');
+    const weightInput = document.getElementById('ship-calc-weight');
+    const result = document.getElementById('ship-calc-result');
+    if (!countrySelect || !weightInput || !result) return;
+
+    const code = countrySelect.value;
+    const rates = (typeof SHIPPING_ESTIMATE === 'object' && SHIPPING_ESTIMATE) ? SHIPPING_ESTIMATE[code] : null;
+    const grams = Math.round(Number(weightInput.value) || 0);
+
+    if (!rates) {
+        showToast('Tarif negara ini belum diatur.', 'error');
+        return;
+    }
+    if (grams < 100 || grams > 30000) {
+        showToast('Berat harus antara 100 gram dan 30 kg.', 'error');
+        return;
+    }
+
+    const billableKg = Math.max(1, Math.ceil(grams / 1000));
+    const base = Math.round(Number(rates.base) || 0);
+    const perKg = Math.round(Number(rates.perKg) || 0);
+    const total = base + perKg * billableKg;
+    const country = COUNTRIES.find(c => c.code === code);
+
+    result.innerHTML = `
+        <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div class="space-y-1">
+                <p class="text-[11px] font-extrabold uppercase tracking-wider text-lilac-600">Estimasi total</p>
+                <p class="font-display text-2xl sm:text-3xl font-black text-slate-800">${formatRupiah(total)}</p>
+                <p class="text-[11px] sm:text-xs font-semibold text-slate-500">
+                    ${escapeHtml(country ? country.name : code)} &middot; ${grams} gram (dihitung ${billableKg} kg)
+                </p>
+            </div>
+            <div class="text-[11px] text-slate-500 font-semibold space-y-0.5 sm:text-right">
+                <p>Ongkir dasar: ${formatRupiah(base)}</p>
+                <p>Per kg: ${formatRupiah(perKg)}</p>
+            </div>
+        </div>
+        <p class="text-[11px] text-slate-400 font-semibold mt-3">Berat dibulatkan ke atas per kilogram (minimal 1 kg). Estimasi ini belum termasuk biaya packing Shopee.</p>
+    `;
+    result.classList.remove('hidden');
+    lucide.createIcons();
 }
 
 function updateFilterPillsUI() {
