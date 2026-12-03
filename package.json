@@ -15,9 +15,11 @@
     "sitemap": "bun run scripts/gen-sitemap.js",
     "pages": "bun run scripts/gen-product-pages.js",
     "push": "bun run scripts/send-push.js",
-    "push:keys": "bun run scripts/gen-vapid.js"
+    "push:keys": "bun run scripts/gen-vapid.js",
+    "build:qr": "bun build js/qr-entry.js --target=browser --format=iife --minify --outfile=js/vendor/qrcode.bundle.js"
   },
   "devDependencies": {
+    "qrcode": "^1.5.4",
     "tailwindcss": "3.4.17",
     "web-push": "^4.0.0"
   }

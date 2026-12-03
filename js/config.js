@@ -26,11 +26,13 @@ const SITE_URL = "https://lokcdown5214.github.io/piciquw-website2";
 // Angka ini HANYA perkiraan internal, bukan penawaran resmi — ongkir asli
 // dihitung Shopee saat checkout link packing. Silakan sesuaikan base (ongkir
 // dasar) dan perKg (tambahan per kilogram) sesuai tarif admin.
+// etaDays = perkiraan total hari dari PO dibuka sampai paket di tangan customer.
+// Dipakai untuk label "estimasi tiba" di pelacakan batch dan simulasi total.
 const SHIPPING_ESTIMATE = {
-    KR:   { base: 30000, perKg: 85000 },
-    CH:   { base: 28000, perKg: 75000 },
-    JP:   { base: 32000, perKg: 95000 },
-    THAI: { base: 27000, perKg: 70000 }
+    KR:   { base: 30000, perKg: 85000, etaDays: 21 },
+    CH:   { base: 28000, perKg: 75000, etaDays: 25 },
+    JP:   { base: 32000, perKg: 95000, etaDays: 18 },
+    THAI: { base: 27000, perKg: 70000, etaDays: 14 }
 };
 
 // Konfigurasi Denda Keterlambatan

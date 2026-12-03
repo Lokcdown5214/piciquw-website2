@@ -41,10 +41,10 @@
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.20.3/dist/xlsx.full.min.js"></script>
 
     <!-- Pengaturan aplikasi (dimuat di head agar siap sebelum halaman tampil) -->
-    <script src="js/config.js?v=12"></script>
+    <script src="js/config.js?v=13"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=23">
+    <link rel="stylesheet" href="css/tailwind.css?v=24">
     <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -515,6 +515,42 @@
 
                 <div id="ship-calc-result" class="hidden rounded-2xl bg-gradient-to-br from-lilac-50 to-tosca-50 border-2 border-lilac-100 p-4 sm:p-5"></div>
             </div>
+
+            <!-- Simulasi total: produk + ongkir + estimasi tiba -->
+            <div class="clean-card rounded-3xl p-6 sm:p-8 space-y-4">
+                <div class="flex items-start justify-between gap-3">
+                    <div>
+                        <h2 class="font-display text-xl sm:text-2xl font-black text-slate-800">Simulasi Total Jastip</h2>
+                        <p class="text-slate-500 text-xs sm:text-sm font-medium mt-1">Pilih produk, isi perkiraan berat, lihat total dan estimasi tibanya sebelum chat admin.</p>
+                    </div>
+                    <div class="text-3xl sm:text-4xl">🧮</div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-600 mb-1.5">Negara batch</span>
+                        <select id="sim-country" onchange="setSimulationInputs()" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-400 outline-none text-sm font-bold text-slate-800">
+                            <option value="KR">Batch KR (Korea)</option>
+                            <option value="CH">Batch CH (China)</option>
+                            <option value="JP">Batch JP (Jepang)</option>
+                            <option value="THAI">Batch THAI (Thailand)</option>
+                        </select>
+                    </label>
+                    <label class="block">
+                        <span class="block text-xs font-bold text-slate-600 mb-1.5">Perkiraan berat total (gram)</span>
+                        <input id="sim-weight" type="number" min="100" max="30000" step="50" value="1000" inputmode="numeric" oninput="setSimulationInputs()" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-400 outline-none text-sm font-bold text-slate-800">
+                    </label>
+                </div>
+
+                <div>
+                    <p class="text-xs font-extrabold uppercase tracking-wider text-slate-400 mb-2">Pilih produk (opsional)</p>
+                    <div id="sim-products" class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1"></div>
+                </div>
+
+                <div id="sim-result" class="hidden rounded-2xl bg-gradient-to-br from-lilac-50 to-tosca-50 border-2 border-lilac-100 p-4 sm:p-5"></div>
+
+                <p class="text-[11px] text-slate-400 font-semibold leading-relaxed">Simulasi ini perkiraan internal, bukan tagihan resmi. Tagihan dibuat setelah pesanan dikonfirmasi admin.</p>
+            </div>
         </section>
 
         <!-- ==================== PAGE 2: BATCH TRACKER ==================== -->
@@ -841,6 +877,14 @@
                     </div>
 
                     <!-- Linimasa pesanan: bisa dicek siapa pun yang punya kode tagihan (tanpa login) -->
+                    <div class="flex items-center gap-3 p-3.5 rounded-2xl bg-white border border-lilac-100">
+                        <img id="inv-verify-qr" alt="QR verifikasi tagihan" class="hidden w-20 h-20 rounded-xl border border-slate-200 shrink-0">
+                        <div class="min-w-0">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-lilac-600">Verifikasi tagihan</p>
+                            <p class="text-[11px] text-slate-500 font-semibold leading-relaxed">Pindai QR ini untuk memastikan kode <span id="inv-verify-code" class="font-black text-slate-700">-</span> memang dari PICIQUW, bukan tagihan palsu.</p>
+                        </div>
+                    </div>
+
                     <div id="inv-timeline" class="hidden"></div>
 
                     <!-- Foto bukti pengemasan dari admin -->
@@ -1051,6 +1095,11 @@
                             <span>Salin Nominal</span>
                         </button>
                     </div>
+
+                    <button type="button" onclick="shareInvoiceCard()" class="w-full px-4 py-3 rounded-2xl bg-white border-2 border-lilac-200 hover:bg-lilac-50 text-lilac-700 text-xs font-extrabold transition flex items-center justify-center gap-2">
+                        <i data-lucide="share-2" class="w-4 h-4"></i>
+                        <span>Buat Kartu Pesanan (Share)</span>
+                    </button>
 
                     <p id="inv-unique-hint" class="hidden text-[11px] font-bold text-lilac-700 leading-relaxed">
                         💡 Transfer <strong>tepat sampai 3 angka terakhir</strong> (kode unik) supaya admin mudah mencocokkan pembayaranmu tanpa mengecek satu per satu.
@@ -3254,6 +3303,26 @@
         </div>
     </div>
 
+    <!-- Verifikasi tagihan lewat QR -->
+    <div id="invoice-verify-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
+        <div class="w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden">
+            <div class="flex items-start justify-between gap-3 p-4 sm:p-5 border-b border-slate-100">
+                <div>
+                    <h3 class="font-display font-black text-base text-slate-800">Verifikasi Tagihan</h3>
+                    <p class="text-[11px] text-slate-400 font-semibold">Hasil pembacaan kode dari QR PICIQUW.</p>
+                </div>
+                <button onclick="closeModal('invoice-verify-modal')" class="p-1.5 rounded-xl hover:bg-slate-100 text-slate-500 shrink-0">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-4 sm:p-5 space-y-3">
+                <p id="verify-status" class="font-display font-black text-lg text-slate-500">Memeriksa...</p>
+                <div id="verify-detail" class="space-y-1.5 text-xs"></div>
+                <p class="text-[10px] text-slate-400 font-medium leading-relaxed">Nama disamarkan untuk privasi. Status dan nominal diambil langsung dari database PICIQUW.</p>
+            </div>
+        </div>
+    </div>
+
     <!-- Kabari customer yang menunggu restock -->
     <div id="restock-notify-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
         <div class="w-full max-w-lg bg-white rounded-3xl shadow-2xl max-h-[90vh] overflow-y-auto">
@@ -3274,6 +3343,7 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=60" defer></script>
+    <script src="js/vendor/qrcode.bundle.js?v=1" defer></script>
+    <script src="js/app.js?v=62" defer></script>
 </body>
 </html>

@@ -1379,6 +1379,12 @@ function switchPage(page, scrollTop = true) {
     if (scrollTop) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+
+    if (page === 'layanan') {
+        renderSimulationProducts();
+        renderSimulationResult();
+    }
+
     renderAll();
 }
 
@@ -2045,6 +2051,458 @@ async function markAllRestockNotified(productId) {
     showToast(`${pending.length} permintaan restock ditandai sudah dikabari.`);
 }
 
+// ==================== KARTU PESANAN UNTUK STORY / POSTINGAN ====================
+// Menggambar kartu 1080x1350 langsung di canvas (tanpa library gambar) lalu
+// diunduh sebagai PNG atau dibagikan lewat Web Share API bila tersedia.
+function loadCanvasImage(src) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('gagal memuat gambar'));
+        img.src = src;
+    });
+}
+
+function drawRoundedRect(ctx, x, y, width, height, radius) {
+    const r = Math.min(radius, width / 2, height / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + width, y, x + width, y + height, r);
+    ctx.arcTo(x + width, y + height, x, y + height, r);
+    ctx.arcTo(x, y + height, x, y, r);
+    ctx.arcTo(x, y, x + width, y, r);
+    ctx.closePath();
+}
+
+function wrapCanvasLines(ctx, text, maxWidth, maxLines) {
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    const lines = [];
+    let current = '';
+    let consumed = 0;
+
+    for (const word of words) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (ctx.measureText(candidate).width <= maxWidth) {
+            current = candidate;
+            consumed += 1;
+            continue;
+        }
+        if (current) lines.push(current);
+        current = word;
+        consumed += 1;
+        if (lines.length === maxLines - 1) break;
+    }
+
+    if (current && lines.length < maxLines) lines.push(current);
+    if (consumed < words.length && lines.length > 0) {
+        lines[lines.length - 1] = `${lines[lines.length - 1].replace(/\s+\S*$/, '')}…`;
+    }
+    return lines;
+}
+
+function findInvoiceByCode(code) {
+    const all = [state.activeCustomerInvoice, ...(state.myInvoices || []), ...(state.invoices || [])];
+    return all.find(inv => inv && inv.invoice_code === code) || null;
+}
+
+async function buildInvoiceStoryBlob(inv) {
+    const W = 1080;
+    const H = 1350;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#9F67EC');
+    bg.addColorStop(0.55, '#B07BF0');
+    bg.addColorStop(1, '#43C7B8');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.beginPath(); ctx.arc(110, 150, 190, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(980, 1190, 250, 0, Math.PI * 2); ctx.fill();
+
+    const cardX = 72;
+    const cardY = 190;
+    const cardW = W - 144;
+    const cardH = 980;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(15,23,42,0.28)';
+    ctx.shadowBlur = 40;
+    ctx.shadowOffsetY = 18;
+    ctx.fillStyle = '#FFFFFF';
+    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 56);
+    ctx.fill();
+    ctx.restore();
+
+    try {
+        const logo = await loadCanvasImage('assets/logo-piciquw-256.jpg');
+        ctx.save();
+        drawRoundedRect(ctx, W / 2 - 60, cardY - 60, 120, 120, 34);
+        ctx.clip();
+        ctx.drawImage(logo, W / 2 - 60, cardY - 60, 120, 120);
+        ctx.restore();
+    } catch (err) {
+        // Logo opsional; kartu tetap dibuat tanpa logo.
+    }
+
+    const left = cardX + 56;
+    const right = cardX + cardW - 56;
+    let cursor = cardY + 150;
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#6D35B8';
+    ctx.font = '800 42px system-ui, Arial, sans-serif';
+    ctx.fillText('KARTU PESANAN', left, cursor);
+
+    cursor += 52;
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '600 28px system-ui, Arial, sans-serif';
+    ctx.fillText('PICIQUW • Jastip & Ready Stock', left, cursor);
+
+    const status = inv.status || 'Belum Bayar';
+    ctx.font = '800 26px system-ui, Arial, sans-serif';
+    const chipWidth = ctx.measureText(status).width + 56;
+    cursor += 26;
+    ctx.fillStyle = status === 'Lunas' ? '#D1FAE5' : status === 'Menunggu Verifikasi' ? '#FEF3C7' : '#FEE2E2';
+    drawRoundedRect(ctx, left, cursor, chipWidth, 56, 28);
+    ctx.fill();
+    ctx.fillStyle = status === 'Lunas' ? '#047857' : status === 'Menunggu Verifikasi' ? '#B45309' : '#B91C1C';
+    ctx.fillText(status, left + 28, cursor + 38);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#64748B';
+    ctx.font = '700 26px system-ui, Arial, sans-serif';
+    ctx.fillText(formatTimestampOrRaw(inv.created_at), right, cursor + 38);
+    ctx.textAlign = 'left';
+
+    cursor += 108;
+    ctx.fillStyle = '#0F172A';
+    ctx.font = '900 62px system-ui, Arial, sans-serif';
+    ctx.fillText(String(inv.invoice_code || '-').slice(0, 20), left, cursor);
+
+    cursor += 46;
+    ctx.fillStyle = '#475569';
+    ctx.font = '600 32px system-ui, Arial, sans-serif';
+    ctx.fillText(String(inv.customer_name || '-').slice(0, 34), left, cursor);
+
+    cursor += 44;
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(left, cursor);
+    ctx.lineTo(right, cursor);
+    ctx.stroke();
+
+    cursor += 54;
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '800 24px system-ui, Arial, sans-serif';
+    ctx.fillText('PESANAN', left, cursor);
+
+    cursor += 44;
+    ctx.fillStyle = '#1F2937';
+    ctx.font = '600 30px system-ui, Arial, sans-serif';
+    const itemLines = wrapCanvasLines(ctx, inv.items_desc || inv.batch_info || '-', cardW - 112, 5);
+    itemLines.forEach(line => {
+        ctx.fillText(line, left, cursor);
+        cursor += 42;
+    });
+
+    const totalY = cardY + cardH - 196;
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '800 24px system-ui, Arial, sans-serif';
+    ctx.fillText('TOTAL PEMBAYARAN', left, totalY);
+
+    ctx.fillStyle = '#EA580C';
+    ctx.font = '900 74px system-ui, Arial, sans-serif';
+    ctx.fillText(formatRupiah(calculateInvoicePenalty(inv).totalAmount), left, totalY + 78);
+
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '600 24px system-ui, Arial, sans-serif';
+    ctx.fillText(`Batch: ${String(inv.batch_info || 'PICIQUW').slice(0, 42)}`, left, cardY + cardH - 56);
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,255,255,0.96)';
+    ctx.font = '800 30px system-ui, Arial, sans-serif';
+    ctx.fillText('Terima kasih sudah order di PICIQUW ✨', W / 2, cardY + cardH + 108);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.86)';
+    ctx.font = '600 26px system-ui, Arial, sans-serif';
+    ctx.fillText(String(getSiteBase()).replace(/^https?:\/\//, ''), W / 2, cardY + cardH + 156);
+
+    return new Promise(resolve => canvas.toBlob(blob => resolve(blob), 'image/png'));
+}
+
+async function shareInvoiceCard(code) {
+    const inv = (code ? findInvoiceByCode(code) : state.activeCustomerInvoice) || null;
+    if (!inv) {
+        showToast('Buka tagihan dulu untuk membuat kartu pesanan.', 'error');
+        return;
+    }
+
+    try {
+        showToast('Menyiapkan kartu pesanan...');
+        const blob = await buildInvoiceStoryBlob(inv);
+        if (!blob) throw new Error('canvas kosong');
+
+        const fileName = `PICIQUW-${String(inv.invoice_code || 'pesanan').replace(/[^A-Za-z0-9-]/g, '')}.png`;
+        const file = typeof File === 'function' ? new File([blob], fileName, { type: 'image/png' }) : null;
+
+        if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: `Pesanan ${inv.invoice_code}`, text: 'Kartu pesanan PICIQUW' });
+            return;
+        }
+
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        showToast('Kartu pesanan diunduh — siap diposting ke story!');
+    } catch (err) {
+        console.error('Buat kartu pesanan gagal:', err);
+        showToast('Gagal membuat kartu pesanan.', 'error');
+    }
+}
+
+// ==================== ESTIMASI TIBA BATCH ====================
+function getBatchEta(batch) {
+    if (!batch) return null;
+
+    if (batch.status === 'Done') {
+        return { label: 'Paket sudah sampai di customer 🎉', classes: 'text-emerald-600', icon: 'package-check' };
+    }
+
+    const rates = (typeof SHIPPING_ESTIMATE === 'object' && SHIPPING_ESTIMATE) ? SHIPPING_ESTIMATE[batch.country] : null;
+    const etaDays = Number(rates && rates.etaDays) || 0;
+    const created = new Date(batch.created_at || 0);
+    if (!etaDays || Number.isNaN(created.getTime())) return null;
+
+    const arrival = new Date(created.getTime() + etaDays * DAY_IN_MS);
+    const daysLeft = Math.ceil((arrival.getTime() - Date.now()) / DAY_IN_MS);
+    const arrivalText = arrival.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+
+    if (daysLeft > 0) {
+        return {
+            label: `Estimasi tiba ± ${daysLeft} hari lagi (sekitar ${arrivalText})`,
+            classes: 'text-lilac-700',
+            icon: 'calendar-clock'
+        };
+    }
+
+    return {
+        label: 'Estimasi tiba sudah lewat — menunggu update admin',
+        classes: 'text-amber-600',
+        icon: 'clock-alert'
+    };
+}
+
+// ==================== QR VERIFIKASI TAGIHAN ====================
+function getInvoiceVerifyUrl(code) {
+    return `${getSiteBase()}/index.html?verify=${encodeURIComponent(code)}`;
+}
+
+async function renderInvoiceQr(inv) {
+    const img = document.getElementById('inv-verify-qr');
+    if (!img || !inv || !window.PICIQUW_QR) return;
+
+    try {
+        img.src = await window.PICIQUW_QR.toDataUrl(getInvoiceVerifyUrl(inv.invoice_code), 320);
+        img.classList.remove('hidden');
+        const label = document.getElementById('inv-verify-code');
+        if (label) label.textContent = inv.invoice_code;
+    } catch (err) {
+        console.warn('QR verifikasi gagal dibuat:', err?.message || err);
+    }
+}
+
+function maskCustomerName(name) {
+    const text = String(name || '').trim();
+    if (!text) return '-';
+    const words = text.split(/\s+/);
+    const first = words[0];
+    const maskedFirst = first.length <= 2 ? `${first[0] || ''}*` : `${first.slice(0, 2)}${'*'.repeat(Math.min(6, first.length - 2))}`;
+    return [maskedFirst, ...words.slice(1).map(word => `${word[0] || ''}***`)].join(' ');
+}
+
+async function openInvoiceVerification(code) {
+    const modal = document.getElementById('invoice-verify-modal');
+    if (!modal) return;
+
+    const statusEl = document.getElementById('verify-status');
+    const detailEl = document.getElementById('verify-detail');
+    const clean = String(code || '').trim().toUpperCase();
+
+    openModal('invoice-verify-modal');
+
+    if (!clean) {
+        statusEl.textContent = 'Kode tagihan kosong.';
+        statusEl.className = 'font-display font-black text-lg text-slate-800';
+        if (detailEl) detailEl.innerHTML = '';
+        return;
+    }
+
+    statusEl.textContent = 'Memeriksa tagihan...';
+    statusEl.className = 'font-display font-black text-lg text-slate-500';
+    if (detailEl) detailEl.innerHTML = '';
+
+    try {
+        const { data, error } = await sb.rpc('get_customer_invoice', { p_code: clean });
+        if (error) {
+            const message = error.message || '';
+            statusEl.textContent = /terlalu banyak/i.test(message)
+                ? message
+                : /could not find the table|does not exist|schema cache|permission denied/i.test(message)
+                    ? 'Verifikasi belum bisa dipakai: database Supabase belum siap (jalankan supabase/setup.sql).'
+                    : 'Tagihan tidak ditemukan.';
+            statusEl.className = 'font-display font-black text-lg text-rose-600';
+            return;
+        }
+
+        const row = Array.isArray(data) ? data[0] : data;
+        if (!row) {
+            statusEl.textContent = 'Tagihan tidak ditemukan.';
+            statusEl.className = 'font-display font-black text-lg text-rose-600';
+            return;
+        }
+
+        const lunas = row.status === 'Lunas';
+        statusEl.textContent = row.status || '-';
+        statusEl.className = `font-display font-black text-lg ${lunas ? 'text-tosca-700' : row.status === 'Menunggu Verifikasi' ? 'text-amber-600' : 'text-rose-600'}`;
+
+        if (detailEl) {
+            detailEl.innerHTML = `
+                <div class="flex items-center justify-between gap-2"><span class="text-slate-500">Kode tagihan</span><span class="font-black text-slate-800">${escapeHtml(row.invoice_code || clean)}</span></div>
+                <div class="flex items-center justify-between gap-2"><span class="text-slate-500">Nama</span><span class="font-bold text-slate-800">${escapeHtml(maskCustomerName(row.customer_name))}</span></div>
+                <div class="flex items-center justify-between gap-2"><span class="text-slate-500">Batch</span><span class="font-bold text-slate-800">${escapeHtml(row.batch_info || '-')}</span></div>
+                <div class="flex items-center justify-between gap-2"><span class="text-slate-500">Nominal</span><span class="font-black text-slate-800">${formatRupiah(Number(row.amount) || 0)}</span></div>
+                <div class="flex items-center justify-between gap-2"><span class="text-slate-500">Dibuat</span><span class="font-bold text-slate-700">${escapeHtml(formatTimestampOrRaw(row.created_at))}</span></div>
+                ${row.lunas_at ? `<div class="flex items-center justify-between gap-2"><span class="text-slate-500">Lunas pada</span><span class="font-bold text-tosca-700">${escapeHtml(formatTimestampOrRaw(row.lunas_at))}</span></div>` : ''}`;
+        }
+    } catch (err) {
+        statusEl.textContent = 'Gagal memeriksa tagihan.';
+        statusEl.className = 'font-display font-black text-lg text-rose-600';
+    }
+}
+
+// ==================== SIMULASI TOTAL JASTIP ====================
+function getSimulationState() {
+    if (!state.simulation) state.simulation = { items: {}, country: 'KR', weight: 1000 };
+    return state.simulation;
+}
+
+function renderSimulationProducts() {
+    const wrap = document.getElementById('sim-products');
+    if (!wrap) return;
+
+    const sim = getSimulationState();
+    const products = (state.products || []).filter(p => p.is_active !== false).slice(0, 30);
+
+    if (products.length === 0) {
+        wrap.innerHTML = '<p class="text-[11px] text-slate-400 font-medium">Belum ada produk aktif. Tambahkan produk dulu di halaman Marketplace.</p>';
+        return;
+    }
+
+    wrap.innerHTML = products.map(product => {
+        const qty = Number(sim.items[product.id]) || 0;
+        const checked = qty > 0;
+        return `
+            <label class="flex items-center gap-2 p-2 rounded-xl border ${checked ? 'border-lilac-300 bg-lilac-50/60' : 'border-slate-200 bg-white'}">
+                <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleSimulationProduct('${product.id}', this.checked)" class="w-4 h-4 accent-lilac-600 shrink-0">
+                <span class="min-w-0 flex-1">
+                    <span class="block text-[11px] font-extrabold text-slate-700 truncate">${escapeHtml(product.name)}</span>
+                    <span class="block text-[10px] text-slate-400 font-semibold">${formatRupiah(product.price)}${product.origin_country ? ' • ' + escapeHtml(product.origin_country) : ''}</span>
+                </span>
+                <input type="number" min="1" max="20" value="${qty || 1}" ${checked ? '' : 'disabled'} oninput="setSimulationQty('${product.id}', this.value)" class="w-14 px-2 py-1 rounded-lg border-2 border-slate-200 text-xs font-extrabold text-slate-700 text-center disabled:opacity-40">
+            </label>`;
+    }).join('');
+}
+
+function toggleSimulationProduct(id, checked) {
+    const sim = getSimulationState();
+    if (checked) sim.items[id] = Math.max(1, Number(sim.items[id]) || 1);
+    else delete sim.items[id];
+    renderSimulationProducts();
+    renderSimulationResult();
+}
+
+function setSimulationQty(id, value) {
+    const sim = getSimulationState();
+    if (!(id in sim.items)) return;
+    sim.items[id] = Math.min(20, Math.max(1, Math.floor(Number(value) || 1)));
+    renderSimulationResult();
+}
+
+function setSimulationInputs() {
+    const sim = getSimulationState();
+    sim.country = document.getElementById('sim-country')?.value || 'KR';
+    const weight = Number(document.getElementById('sim-weight')?.value) || 0;
+    sim.weight = Math.min(30000, Math.max(100, Math.round(weight)));
+    renderSimulationResult();
+}
+
+function renderSimulationResult() {
+    const box = document.getElementById('sim-result');
+    if (!box) return;
+
+    const sim = getSimulationState();
+    const rates = SHIPPING_ESTIMATE[sim.country] || null;
+    if (!rates) {
+        box.classList.add('hidden');
+        return;
+    }
+
+    const entries = Object.entries(sim.items)
+        .map(([id, qty]) => {
+            const product = (state.products || []).find(p => p.id === id);
+            return product ? { product, qty: Math.max(1, Number(qty) || 1) } : null;
+        })
+        .filter(Boolean);
+
+    const grams = Math.min(30000, Math.max(100, Number(sim.weight) || 1000));
+    const billableKg = Math.max(1, Math.ceil(grams / 1000));
+    const shipping = Math.round(Number(rates.base) || 0) + Math.round(Number(rates.perKg) || 0) * billableKg;
+    const subtotal = entries.reduce((sum, entry) => sum + (Number(entry.product.price) || 0) * entry.qty, 0);
+    const total = subtotal + shipping;
+
+    const etaDays = Number(rates.etaDays) || 0;
+    const etaDate = etaDays ? new Date(Date.now() + etaDays * DAY_IN_MS) : null;
+    const etaText = etaDate
+        ? `Sekitar ${etaDate.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })} (± ${etaDays} hari)`
+        : 'Belum diatur';
+
+    const country = COUNTRIES.find(c => c.code === sim.country);
+
+    box.innerHTML = `
+        <div class="space-y-1.5">
+            ${entries.length === 0
+                ? '<p class="text-[11px] text-slate-400 font-medium">Belum ada produk dipilih — simulasi hanya menghitung ongkir.</p>'
+                : entries.map(entry => `
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                        <span class="min-w-0 flex-1 truncate text-slate-600 font-semibold">${escapeHtml(entry.product.name)} <span class="text-slate-400">×${entry.qty}</span></span>
+                        <span class="font-extrabold text-slate-800 shrink-0">${formatRupiah((Number(entry.product.price) || 0) * entry.qty)}</span>
+                    </div>`).join('')}
+            <div class="flex items-center justify-between gap-2 text-xs pt-1.5 border-t border-lilac-200/70">
+                <span class="text-slate-500 font-semibold">Ongkir (${grams} g → ${billableKg} kg)</span>
+                <span class="font-extrabold text-slate-800">${formatRupiah(shipping)}</span>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-2 border-t border-lilac-200">
+                <span class="text-xs font-extrabold text-slate-600">Total simulasi</span>
+                <span class="font-display font-black text-lg text-tosca-700">${formatRupiah(total)}</span>
+            </div>
+            <p class="text-[11px] text-slate-500 font-semibold">Estimasi tiba: <strong class="text-lilac-700">${escapeHtml(etaText)}</strong></p>
+            <p class="text-[10px] text-slate-400 font-medium leading-relaxed">${escapeHtml(country ? country.name : sim.country)} • Perkiraan saja, ongkir final dihitung saat checkout packing.</p>
+        </div>`;
+    box.classList.remove('hidden');
+    lucide.createIcons();
+}
+
 // ==================== DASHBOARD ADMIN ====================
 function renderDashboard() {
     if (!state.user) return;
@@ -2549,6 +3007,7 @@ function renderBatches() {
         const badgeStyle = getStatusBadgeStyle(batch.status);
         const progressPercent = Math.round(((currentStep - 1) / (stepsMeta.length - 1)) * 100);
         const hasNote = Boolean(batch.note && batch.note.trim());
+        const eta = getBatchEta(batch);
 
         return `
             <article class="clean-card rounded-3xl p-5 sm:p-8 h-full transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between gap-5 sm:gap-6">
@@ -2570,6 +3029,11 @@ function renderBatches() {
                             <span>${escapeHtml(batch.status)}</span>
                         </span>
                     </div>
+
+                    ${eta ? `<p class="text-[11px] sm:text-xs font-extrabold ${eta.classes} flex items-center gap-1.5 -mt-2">
+                        <i data-lucide="${eta.icon}" class="w-3.5 h-3.5 shrink-0"></i>
+                        <span>${escapeHtml(eta.label)}</span>
+                    </p>` : ''}
 
                     <!-- 7-Step Spacious Visual Tracker with Progress Line -->
                     <div class="bg-slate-50/95 p-4 sm:p-6 rounded-3xl border border-slate-200/80">
@@ -2833,6 +3297,7 @@ async function renderCustomerInvoiceResult() {
 
     document.getElementById('customer-invoice-result').classList.remove('hidden');
     document.getElementById('inv-res-code').textContent = inv.invoice_code;
+    renderInvoiceQr(inv);
     document.getElementById('inv-res-customer').textContent = inv.customer_name || '-';
     document.getElementById('inv-res-batch').textContent = inv.batch_info || 'Pesanan PICIQUW';
     document.getElementById('inv-res-created').textContent = formatDisplayDateTime(calc.startDate);
@@ -7940,7 +8405,13 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 // Halaman produk hasil generate (scripts/gen-product-pages.js) membuka
 // index.html?produk=<id>. Tunggu data produk siap, lalu buka detailnya.
 window.addEventListener('load', () => {
-    const productId = new URLSearchParams(window.location.search).get('produk');
+    const params = new URLSearchParams(window.location.search);
+
+    // QR verifikasi tagihan: index.html?verify=PCQ-...
+    const verifyCode = params.get('verify');
+    if (verifyCode) openInvoiceVerification(verifyCode);
+
+    const productId = params.get('produk');
     if (!productId) return;
 
     let tries = 0;
