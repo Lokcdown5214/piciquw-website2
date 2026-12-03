@@ -44,7 +44,7 @@
     <script src="js/config.js?v=16"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=30">
+    <link rel="stylesheet" href="css/tailwind.css?v=31">
     <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -520,7 +520,7 @@
 
                     <div class="space-y-2">
                         <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Negara asal barang</p>
-                        <div id="sim-countries" class="flex flex-wrap gap-2"></div>
+                        <div id="sim-countries" class="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2"></div>
                     </div>
 
                     <div class="space-y-2">
@@ -535,9 +535,9 @@
                     </div>
 
                     <div class="space-y-2">
-                        <div class="flex items-baseline justify-between gap-2">
+                        <div class="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-2">
                             <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Jumlah</p>
-                            <p class="text-[11px] font-semibold text-slate-400">Masukkan jumlah barang yang ingin kamu beli.</p>
+                            <p class="text-[11px] font-semibold text-slate-400 leading-relaxed">Masukkan jumlah barang yang ingin kamu beli.</p>
                         </div>
                         <div class="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-50 border-2 border-slate-200">
                             <button type="button" onclick="changeSimulationQty(-1)" aria-label="Kurangi jumlah" class="w-11 h-11 rounded-xl bg-white border border-slate-200 hover:border-lilac-300 hover:bg-lilac-50 active:scale-95 text-xl font-black text-slate-500 transition">−</button>
@@ -3420,6 +3420,6 @@
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
     <script src="js/vendor/qrcode.bundle.js?v=1" defer></script>
-    <script src="js/app.js?v=73" defer></script>
+    <script src="js/app.js?v=74" defer></script>
 </body>
 </html>

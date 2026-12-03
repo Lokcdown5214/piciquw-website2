@@ -2417,11 +2417,11 @@ function renderSimulationPage() {
         const active = code === sim.country;
         return `
             <button type="button" onclick="setSimulationCountry('${code}')" aria-pressed="${active}"
-                class="flex items-center gap-2 pl-2 pr-3.5 py-2 rounded-full border-2 transition ${active
+                class="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 sm:pl-2 sm:pr-3.5 py-2 rounded-2xl sm:rounded-full border-2 transition ${active
                     ? 'border-lilac-400 bg-lilac-50'
                     : 'border-slate-200 bg-white hover:border-lilac-300 hover:bg-lilac-50/60'}">
-                <img src="https://flagcdn.com/w40/${info.flag}.png" alt="" loading="lazy" class="w-6 h-6 rounded-full object-cover ring-2 ${active ? 'ring-lilac-300' : 'ring-slate-100'}">
-                <span class="text-xs font-extrabold ${active ? 'text-lilac-700' : 'text-slate-600'}">${escapeHtml(info.short || info.name)}</span>
+                <img src="https://flagcdn.com/w40/${info.flag}.png" alt="" loading="lazy" class="w-6 h-6 rounded-full object-cover ring-2 shrink-0 ${active ? 'ring-lilac-300' : 'ring-slate-100'}">
+                <span class="text-[11px] sm:text-xs font-extrabold leading-none ${active ? 'text-lilac-700' : 'text-slate-600'}">${escapeHtml(info.short || info.name)}</span>
             </button>`;
     }).join('');
 
