@@ -2421,7 +2421,7 @@ function renderSimulationPage() {
                     ? 'border-lilac-400 bg-lilac-50'
                     : 'border-slate-200 bg-white hover:border-lilac-300 hover:bg-lilac-50/60'}">
                 <img src="https://flagcdn.com/w40/${info.flag}.png" alt="" loading="lazy" class="w-6 h-6 rounded-full object-cover ring-2 ${active ? 'ring-lilac-300' : 'ring-slate-100'}">
-                <span class="text-xs font-extrabold ${active ? 'text-lilac-700' : 'text-slate-600'}">${escapeHtml(info.name)}</span>
+                <span class="text-xs font-extrabold ${active ? 'text-lilac-700' : 'text-slate-600'}">${escapeHtml(info.short || info.name)}</span>
             </button>`;
     }).join('');
 

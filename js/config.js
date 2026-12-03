@@ -38,11 +38,12 @@ const SHIPPING_ESTIMATE = {
 // Data untuk halaman Kalkulator Harga (konversi harga barang).
 // kurs = perkiraan nilai 1 mata uang lokal dalam Rupiah. Admin bisa mengubahnya
 //        lewat Pengaturan Negara (tabel country_settings); nilai ini cadangan.
+// short = label pendek untuk pilihan negara di kalkulator.
 const SIM_COUNTRY_RATES = {
-    KR:   { name: 'Korea',    flag: 'kr', symbol: '₩', currencyName: 'Won',  kurs: 11 },
-    CH:   { name: 'China',    flag: 'cn', symbol: '¥', currencyName: 'Yuan', kurs: 2300 },
-    JP:   { name: 'Jepang',   flag: 'jp', symbol: '¥', currencyName: 'Yen',  kurs: 105 },
-    THAI: { name: 'Thailand', flag: 'th', symbol: '฿', currencyName: 'Baht', kurs: 460 }
+    KR:   { name: 'Korea',    short: 'KR',   flag: 'kr', symbol: '₩', currencyName: 'Won',  kurs: 11 },
+    CH:   { name: 'China',    short: 'CH',   flag: 'cn', symbol: '¥', currencyName: 'Yuan', kurs: 2300 },
+    JP:   { name: 'Jepang',   short: 'JP',   flag: 'jp', symbol: '¥', currencyName: 'Yen',  kurs: 105 },
+    THAI: { name: 'Thailand', short: 'THAI', flag: 'th', symbol: '฿', currencyName: 'Baht', kurs: 460 }
 };
 
 // Konfigurasi Denda Keterlambatan
