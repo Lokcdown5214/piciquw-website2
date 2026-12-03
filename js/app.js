@@ -1387,8 +1387,7 @@ function switchPage(page, scrollTop = true) {
     }
 
     if (page === 'simulasi') {
-        renderSimulationProducts();
-        renderSimulationResult();
+        renderSimulationPage();
     }
 
     renderAll();
@@ -2365,60 +2364,100 @@ async function openInvoiceVerification(code) {
     }
 }
 
-// ==================== SIMULASI TOTAL JASTIP ====================
+// ==================== SIMULASI ONGKIR & TOTAL ====================
+// Harga barang diketik dalam mata uang negara asal, lalu dikonversi dengan kurs
+// perkiraan dari js/config.js (SIM_COUNTRY_RATES) dan ditambah ongkir per barang.
+const SIM_KEYPAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', 'back'];
+const SIM_MAX_DIGITS = 9;
+
 function getSimulationState() {
-    if (!state.simulation) state.simulation = { items: {}, country: 'KR', weight: 1000 };
+    const sim = state.simulation;
+    if (!sim || typeof sim !== 'object' || !('priceDigits' in sim)) {
+        state.simulation = { country: 'KR', priceDigits: '', qty: 1 };
+    }
     return state.simulation;
 }
 
-function renderSimulationProducts() {
-    const wrap = document.getElementById('sim-products');
-    if (!wrap) return;
+function getSimulationCountry() {
+    const sim = getSimulationState();
+    const code = SIM_COUNTRY_RATES[sim.country] ? sim.country : 'KR';
+    return { code, ...SIM_COUNTRY_RATES[code] };
+}
+
+function formatSimulationNumber(digits) {
+    if (!digits) return '0';
+    return Number(digits).toLocaleString('id-ID');
+}
+
+function renderSimulationPage() {
+    const chips = document.getElementById('sim-countries');
+    if (!chips) return;
 
     const sim = getSimulationState();
-    const products = (state.products || []).filter(p => p.is_active !== false).slice(0, 30);
 
-    if (products.length === 0) {
-        wrap.innerHTML = '<p class="text-[11px] text-slate-400 font-medium">Belum ada produk aktif. Tambahkan produk dulu di halaman Marketplace.</p>';
-        return;
-    }
-
-    wrap.innerHTML = products.map(product => {
-        const qty = Number(sim.items[product.id]) || 0;
-        const checked = qty > 0;
+    chips.innerHTML = Object.entries(SIM_COUNTRY_RATES).map(([code, info]) => {
+        const active = code === sim.country;
         return `
-            <label class="flex items-center gap-2 p-2 rounded-xl border ${checked ? 'border-lilac-300 bg-lilac-50/60' : 'border-slate-200 bg-white'}">
-                <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleSimulationProduct('${product.id}', this.checked)" class="w-4 h-4 accent-lilac-600 shrink-0">
-                <span class="min-w-0 flex-1">
-                    <span class="block text-[11px] font-extrabold text-slate-700 truncate">${escapeHtml(product.name)}</span>
-                    <span class="block text-[10px] text-slate-400 font-semibold">${formatRupiah(product.price)}${product.origin_country ? ' • ' + escapeHtml(product.origin_country) : ''}</span>
-                </span>
-                <input type="number" min="1" max="20" value="${qty || 1}" ${checked ? '' : 'disabled'} oninput="setSimulationQty('${product.id}', this.value)" class="w-14 px-2 py-1 rounded-lg border-2 border-slate-200 text-xs font-extrabold text-slate-700 text-center disabled:opacity-40">
-            </label>`;
+            <button type="button" onclick="setSimulationCountry('${code}')" aria-pressed="${active}"
+                class="flex flex-col items-center gap-1.5 py-2.5 sm:py-3 rounded-2xl border-2 transition ${active
+                    ? 'border-lilac-400 bg-[#2a1f52]'
+                    : 'border-transparent bg-[#2a204d] hover:bg-[#32265b]'}">
+                <img src="https://flagcdn.com/w40/${info.flag}.png" alt="" loading="lazy" class="w-7 h-7 rounded-full object-cover ring-2 ${active ? 'ring-white/40' : 'ring-white/10'}">
+                <span class="text-[11px] sm:text-xs font-bold text-white">${escapeHtml(info.name)}</span>
+            </button>`;
     }).join('');
+
+    const info = getSimulationCountry();
+
+    const symbolEl = document.getElementById('sim-symbol');
+    if (symbolEl) symbolEl.textContent = info.symbol;
+
+    const kursEl = document.getElementById('sim-kurs');
+    if (kursEl) kursEl.textContent = `Kurs aktif ${info.symbol}1 = ${formatRupiah(info.kurs)}`;
+
+    const hintEl = document.getElementById('sim-price-hint');
+    if (hintEl) hintEl.textContent = `Masukkan harga dalam ${info.currencyName} (${info.symbol})`;
+
+    const keypad = document.getElementById('sim-keypad');
+    keypad.innerHTML = SIM_KEYPAD.map(key => key === 'back'
+        ? `<button type="button" onclick="simulationBackspace()" aria-label="Hapus angka" class="py-3 rounded-xl bg-[#2a204d] hover:bg-[#35285f] active:scale-95 text-lg font-black text-lilac-200 transition">⌫</button>`
+        : `<button type="button" onclick="simulationPress('${key}')" class="py-3 rounded-xl bg-[#2a204d] hover:bg-[#35285f] active:scale-95 text-base sm:text-lg font-extrabold text-white tabular-nums transition">${key}</button>`
+    ).join('');
+
+    renderSimulationResult();
+    if (window.lucide) lucide.createIcons();
 }
 
-function toggleSimulationProduct(id, checked) {
+function setSimulationCountry(code) {
     const sim = getSimulationState();
-    if (checked) sim.items[id] = Math.max(1, Number(sim.items[id]) || 1);
-    else delete sim.items[id];
-    renderSimulationProducts();
-    renderSimulationResult();
+    if (!SIM_COUNTRY_RATES[code]) return;
+    sim.country = code;
+    renderSimulationPage();
 }
 
-function setSimulationQty(id, value) {
+function simulationPress(key) {
     const sim = getSimulationState();
-    if (!(id in sim.items)) return;
-    sim.items[id] = Math.min(20, Math.max(1, Math.floor(Number(value) || 1)));
-    renderSimulationResult();
+    let digits = sim.priceDigits || '';
+    if (key === '000') digits = (digits + '000').replace(/^0+(?=\d)/, '');
+    else digits = (digits + key).replace(/^0+(?=\d)/, '');
+    sim.priceDigits = digits.slice(0, SIM_MAX_DIGITS);
+    renderSimulationPage();
 }
 
-function setSimulationInputs() {
+function simulationBackspace() {
     const sim = getSimulationState();
-    sim.country = document.getElementById('sim-country')?.value || 'KR';
-    const weight = Number(document.getElementById('sim-weight')?.value) || 0;
-    sim.weight = Math.min(30000, Math.max(100, Math.round(weight)));
-    renderSimulationResult();
+    sim.priceDigits = (sim.priceDigits || '').slice(0, -1);
+    renderSimulationPage();
+}
+
+function changeSimulationQty(delta) {
+    const sim = getSimulationState();
+    sim.qty = Math.min(20, Math.max(1, (Number(sim.qty) || 1) + Number(delta)));
+    renderSimulationPage();
+}
+
+function toggleSimulationHelp() {
+    document.getElementById('sim-help')?.classList.toggle('hidden');
 }
 
 function renderSimulationResult() {
@@ -2426,55 +2465,67 @@ function renderSimulationResult() {
     if (!box) return;
 
     const sim = getSimulationState();
-    const rates = SHIPPING_ESTIMATE[sim.country] || null;
-    if (!rates) {
-        box.classList.add('hidden');
-        return;
-    }
+    const info = getSimulationCountry();
 
-    const entries = Object.entries(sim.items)
-        .map(([id, qty]) => {
-            const product = (state.products || []).find(p => p.id === id);
-            return product ? { product, qty: Math.max(1, Number(qty) || 1) } : null;
-        })
-        .filter(Boolean);
+    const priceEl = document.getElementById('sim-price');
+    if (priceEl) priceEl.textContent = formatSimulationNumber(sim.priceDigits);
 
-    const grams = Math.min(30000, Math.max(100, Number(sim.weight) || 1000));
-    const billableKg = Math.max(1, Math.ceil(grams / 1000));
-    const shipping = Math.round(Number(rates.base) || 0) + Math.round(Number(rates.perKg) || 0) * billableKg;
-    const subtotal = entries.reduce((sum, entry) => sum + (Number(entry.product.price) || 0) * entry.qty, 0);
+    const qtyEl = document.getElementById('sim-qty');
+    if (qtyEl) qtyEl.textContent = String(sim.qty);
+
+    const priceLocal = Number(sim.priceDigits) || 0;
+    const qty = Math.max(1, Number(sim.qty) || 1);
+    const itemPrice = Math.round(priceLocal * (Number(info.kurs) || 0));
+    const subtotal = itemPrice * qty;
+    const shipping = Math.round(Number(info.perItem) || 0) * qty;
     const total = subtotal + shipping;
 
-    const etaDays = Number(rates.etaDays) || 0;
-    const etaDate = etaDays ? new Date(Date.now() + etaDays * DAY_IN_MS) : null;
-    const etaText = etaDate
-        ? `Sekitar ${etaDate.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })} (± ${etaDays} hari)`
-        : 'Belum diatur';
-
-    const country = COUNTRIES.find(c => c.code === sim.country);
+    const row = (label, value, strong = false) => `
+        <div class="flex items-center justify-between gap-3 py-2 border-b border-white/10 last:border-0">
+            <span class="text-[11px] sm:text-xs font-semibold text-lilac-200/70">${label}</span>
+            <span class="text-xs sm:text-sm font-extrabold ${strong ? 'text-tosca-300' : 'text-white'} text-right">${value}</span>
+        </div>`;
 
     box.innerHTML = `
-        <div class="space-y-1.5">
-            ${entries.length === 0
-                ? '<p class="text-[11px] text-slate-400 font-medium">Belum ada produk dipilih — simulasi hanya menghitung ongkir.</p>'
-                : entries.map(entry => `
-                    <div class="flex items-center justify-between gap-2 text-xs">
-                        <span class="min-w-0 flex-1 truncate text-slate-600 font-semibold">${escapeHtml(entry.product.name)} <span class="text-slate-400">×${entry.qty}</span></span>
-                        <span class="font-extrabold text-slate-800 shrink-0">${formatRupiah((Number(entry.product.price) || 0) * entry.qty)}</span>
-                    </div>`).join('')}
-            <div class="flex items-center justify-between gap-2 text-xs pt-1.5 border-t border-lilac-200/70">
-                <span class="text-slate-500 font-semibold">Ongkir (${grams} g → ${billableKg} kg)</span>
-                <span class="font-extrabold text-slate-800">${formatRupiah(shipping)}</span>
+        <div class="relative overflow-hidden bg-gradient-to-br from-lilac-500 via-lilac-600 to-tosca-600 p-5 sm:p-7">
+            <span class="absolute -top-16 -right-16 w-52 h-52 rounded-full bg-white/10" aria-hidden="true"></span>
+            <span class="absolute -bottom-24 -left-10 w-56 h-56 rounded-full bg-white/5" aria-hidden="true"></span>
+            <div class="relative">
+                <img src="https://flagcdn.com/w40/${info.flag}.png" alt="" class="w-9 h-9 rounded-full object-cover ring-2 ring-white/50">
+                <p class="mt-4 text-[11px] sm:text-xs font-bold text-white/75">Estimasi harga per orang</p>
+                <p class="font-display text-4xl sm:text-5xl font-black text-white mt-0.5 drop-shadow-sm">${formatRupiah(total)}</p>
+                <p class="text-[11px] sm:text-xs font-semibold text-white/85 mt-1.5">Untuk ${qty} barang barengan.</p>
             </div>
-            <div class="flex items-center justify-between gap-2 pt-2 border-t border-lilac-200">
-                <span class="text-xs font-extrabold text-slate-600">Total simulasi</span>
-                <span class="font-display font-black text-lg text-tosca-700">${formatRupiah(total)}</span>
-            </div>
-            <p class="text-[11px] text-slate-500 font-semibold">Estimasi tiba: <strong class="text-lilac-700">${escapeHtml(etaText)}</strong></p>
-            <p class="text-[10px] text-slate-400 font-medium leading-relaxed">${escapeHtml(country ? country.name : sim.country)} • Perkiraan saja, ongkir final dihitung saat checkout packing.</p>
+        </div>
+
+        <div class="p-4 sm:p-6 flex flex-col flex-1">
+            ${row('Asal negara', escapeHtml(info.name))}
+            ${row('Barang', qty + ' barang')}
+            ${row('Harga barang', formatRupiah(subtotal))}
+            ${row('Ongkir', formatRupiah(shipping))}
+            ${row('Kurs dipakai', info.symbol + '1 = ' + formatRupiah(info.kurs), true)}
+
+            <p class="text-[11px] font-bold text-lilac-200/70 mt-auto pt-4 mb-2">Siap jajan? Chat admin</p>
+            <a href="https://line.me/ti/p/xB6NJvKz2t" target="_blank" rel="noopener noreferrer"
+                class="flex items-center justify-between gap-2 px-4 py-3.5 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white text-xs sm:text-sm font-extrabold transition">
+                <span class="flex items-center gap-2">
+                    <i data-lucide="message-circle" class="w-4 h-4 shrink-0"></i>
+                    <span>Chat Admin PICIQUW</span>
+                </span>
+                <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0"></i>
+            </a>
+            <button type="button" onclick="openCsChat()"
+                class="w-full mt-2 flex items-center justify-between gap-2 px-4 py-3.5 rounded-2xl bg-[#1a1336] hover:bg-[#241a44] border border-[#33265c] text-white text-xs sm:text-sm font-extrabold transition">
+                <span class="flex items-center gap-2">
+                    <i data-lucide="sparkles" class="w-4 h-4 shrink-0 text-tosca-300"></i>
+                    <span>Tanya PICIQUW (asisten)</span>
+                </span>
+                <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0 opacity-60"></i>
+            </button>
+            <p class="text-[10px] sm:text-[11px] font-semibold text-lilac-200/50 mt-3 leading-relaxed">Perkiraan internal, bukan tagihan resmi. Ongkir final dihitung saat packing.</p>
         </div>`;
-    box.classList.remove('hidden');
-    lucide.createIcons();
+
+    if (window.lucide) lucide.createIcons();
 }
 
 // ==================== DASHBOARD ADMIN ====================

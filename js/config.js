@@ -35,6 +35,17 @@ const SHIPPING_ESTIMATE = {
     THAI: { base: 27000, perKg: 70000, etaDays: 14 }
 };
 
+// Data untuk halaman Simulasi (harga barang + ongkir per barang).
+// kurs    = perkiraan nilai 1 mata uang lokal dalam Rupiah (diperbarui manual).
+// perItem = ongkir per barang dari negara tersebut (Rupiah), sudah termasuk
+//           fee transfer, warehouse, dan admin.
+const SIM_COUNTRY_RATES = {
+    KR:   { name: 'Korea',    flag: 'kr', symbol: '₩', currencyName: 'Won',  kurs: 11,   perItem: 45000 },
+    CH:   { name: 'China',    flag: 'cn', symbol: '¥', currencyName: 'Yuan', kurs: 2300, perItem: 35000 },
+    JP:   { name: 'Jepang',   flag: 'jp', symbol: '¥', currencyName: 'Yen',  kurs: 105,  perItem: 50000 },
+    THAI: { name: 'Thailand', flag: 'th', symbol: '฿', currencyName: 'Baht', kurs: 460,  perItem: 40000 }
+};
+
 // Konfigurasi Denda Keterlambatan
 const GRACE_PERIOD_DAYS = 3;
 const LATE_FEE_PER_DAY = 2000;
