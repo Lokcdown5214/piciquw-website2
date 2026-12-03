@@ -2482,3 +2482,48 @@ begin
 end;
 $$;
 grant execute on function public.create_marketplace_order(jsonb, text, text, text, text) to anon;
+
+-- ==================== 20. NEGARA ASAL PRODUK, NOTIFIKASI RESTOCK & PUSH ====================
+-- Blok ini aman dijalankan berulang (idempotent), termasuk di database yang sudah lama dipakai.
+
+-- Negara asal produk: dipakai filter "Negara asal" di katalog marketplace.
+alter table public.products add column if not exists origin_country text not null default '';
+create index if not exists products_origin_country_idx on public.products (origin_country);
+
+-- Kapan customer sudah dikabari bahwa stok kembali tersedia.
+alter table public.restock_requests add column if not exists notified_at timestamptz;
+create index if not exists restock_requests_pending_idx
+    on public.restock_requests (product_id) where notified_at is null;
+
+-- Langganan web push (PWA). Disimpan per perangkat, dikirim lewat scripts/send-push.js.
+create table if not exists public.push_subscriptions (
+    id           uuid primary key default gen_random_uuid(),
+    endpoint     text not null unique,
+    p256dh       text not null,
+    auth         text not null,
+    role         text not null default 'customer' check (role in ('customer', 'admin')),
+    label        text not null default '',
+    user_id      uuid,
+    created_at   timestamptz not null default now(),
+    last_seen_at timestamptz not null default now()
+);
+
+alter table public.push_subscriptions enable row level security;
+
+-- Pengunjung boleh MENDAFTAR perangkat, tapi tidak boleh membaca daftar langganan
+-- (endpoint push bersifat rahasia). Hanya admin yang bisa membaca & menghapus.
+revoke all on public.push_subscriptions from anon, authenticated;
+grant insert on public.push_subscriptions to anon, authenticated;
+grant select, delete on public.push_subscriptions to authenticated;
+
+drop policy if exists "push_subscriptions_daftar" on public.push_subscriptions;
+create policy "push_subscriptions_daftar" on public.push_subscriptions
+    for insert to anon, authenticated with check (true);
+
+drop policy if exists "push_subscriptions_admin_baca" on public.push_subscriptions;
+create policy "push_subscriptions_admin_baca" on public.push_subscriptions
+    for select to authenticated using ((select public.is_admin()));
+
+drop policy if exists "push_subscriptions_admin_hapus" on public.push_subscriptions;
+create policy "push_subscriptions_admin_hapus" on public.push_subscriptions
+    for delete to authenticated using ((select public.is_admin()));

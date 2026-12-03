@@ -1,7 +1,7 @@
 // Membuat sitemap.xml dari SITE_URL di js/config.js.
 // Jalankan: bun scripts/gen-sitemap.js   (atau: bun run sitemap)
 // Sitemap baru berguna setelah SITE_URL diisi domain asli (tanpa garis miring di akhir).
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 
 const configPath = new URL('../js/config.js', import.meta.url);
 const configSource = readFileSync(configPath, 'utf8');
@@ -22,6 +22,14 @@ const pages = [
     { path: '/?page=billing', priority: '0.8' },
     { path: '/?page=help', priority: '0.6' }
 ];
+
+// Halaman produk hasil `bun run pages` ikut dimasukkan supaya cepat terindeks.
+const productDir = new URL('../produk/', import.meta.url);
+if (existsSync(productDir)) {
+    const files = readdirSync(productDir).filter(file => file.endsWith('.html') && file !== 'index.html');
+    pages.push({ path: '/produk/', priority: '0.9' });
+    files.sort().forEach(file => pages.push({ path: `/produk/${file}`, priority: '0.8' }));
+}
 
 const body = pages.map(page => `  <url>
     <loc>${siteUrl}${page.path}</loc>

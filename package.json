@@ -12,9 +12,13 @@
     "summary": "bun run scripts/daily-summary.js",
     "bot": "bun run scripts/telegram-bot.js",
     "bot:once": "bun run scripts/telegram-bot.js --once",
-    "sitemap": "bun run scripts/gen-sitemap.js"
+    "sitemap": "bun run scripts/gen-sitemap.js",
+    "pages": "bun run scripts/gen-product-pages.js",
+    "push": "bun run scripts/send-push.js",
+    "push:keys": "bun run scripts/gen-vapid.js"
   },
   "devDependencies": {
-    "tailwindcss": "3.4.17"
+    "tailwindcss": "3.4.17",
+    "web-push": "^4.0.0"
   }
 }

@@ -38,6 +38,8 @@ let state = {
     marketCategory: 'ALL',
     marketSearch: '',
     marketSort: 'newest',
+    marketCountry: 'ALL',
+    marketPriceRange: 'ALL',
     detailProductId: null,
     productImageFiles: [],
     voucher: { code: '', discount: 0 },
@@ -1654,6 +1656,395 @@ async function moveQnaItem(itemId, direction) {
     renderQnaSection();
 }
 
+// ==================== REKAP BULANAN & GRAFIK OMZET ====================
+// Hitung 6 bulan terakhir dari data tagihan yang sudah dimuat admin.
+function formatCompactRupiah(value) {
+    const number = Number(value) || 0;
+    if (number >= 1000000000) return `Rp ${(number / 1000000000).toFixed(number % 1000000000 === 0 ? 0 : 1)}M`;
+    if (number >= 1000000) return `Rp ${(number / 1000000).toFixed(number % 1000000 === 0 ? 0 : 1)}jt`;
+    if (number >= 1000) return `Rp ${Math.round(number / 1000)}rb`;
+    return formatRupiah(number);
+}
+
+function getMonthlyReport() {
+    const now = new Date();
+    const months = [];
+
+    for (let i = 5; i >= 0; i--) {
+        const start = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        months.push({
+            key: `${start.getFullYear()}-${start.getMonth()}`,
+            label: start.toLocaleDateString('id-ID', { month: 'short' }),
+            year: start.getFullYear(),
+            omzet: 0,
+            pesanan: 0,
+            lunas: 0,
+            customer: new Set()
+        });
+    }
+
+    const index = new Map(months.map(month => [month.key, month]));
+
+    (state.invoices || []).forEach(inv => {
+        const created = new Date(inv.created_at || 0);
+        if (Number.isNaN(created.getTime())) return;
+
+        const orderBucket = index.get(`${created.getFullYear()}-${created.getMonth()}`);
+        if (orderBucket) {
+            orderBucket.pesanan += 1;
+            if (inv.user_id) orderBucket.customer.add(inv.user_id);
+        }
+
+        if (inv.status !== 'Lunas') return;
+        const paid = new Date(inv.paid_at_server || inv.lunas_at || inv.created_at || 0);
+        if (Number.isNaN(paid.getTime())) return;
+        const paidBucket = index.get(`${paid.getFullYear()}-${paid.getMonth()}`);
+        if (!paidBucket) return;
+        paidBucket.lunas += 1;
+        paidBucket.omzet += calculateInvoicePenalty(inv).totalAmount;
+    });
+
+    return months;
+}
+
+function renderMonthlyReport() {
+    const chart = document.getElementById('dash-monthly-chart');
+    const table = document.getElementById('dash-monthly-table');
+    if (!chart) return;
+
+    const months = getMonthlyReport();
+    const peak = Math.max(...months.map(month => month.omzet), 1);
+    const totalOmzet = months.reduce((sum, month) => sum + month.omzet, 0);
+    const totalPesanan = months.reduce((sum, month) => sum + month.pesanan, 0);
+
+    const totalEl = document.getElementById('dash-monthly-total');
+    if (totalEl) totalEl.textContent = formatRupiah(totalOmzet);
+    const avgEl = document.getElementById('dash-monthly-avg');
+    if (avgEl) avgEl.textContent = totalPesanan > 0 ? formatRupiah(Math.round(totalOmzet / totalPesanan)) : 'Rp 0';
+    const countEl = document.getElementById('dash-monthly-orders');
+    if (countEl) countEl.textContent = String(totalPesanan);
+
+    chart.innerHTML = months.map(month => {
+        const height = month.omzet > 0 ? Math.max(6, Math.round((month.omzet / peak) * 100)) : 2;
+        const isCurrent = month.key === months[months.length - 1].key;
+        return `
+            <div class="flex-1 flex flex-col items-center justify-end gap-1.5 h-full" title="${escapeHtml(month.label)} ${month.year}: ${escapeHtml(formatRupiah(month.omzet))} dari ${month.lunas} tagihan lunas">
+                <span class="text-[9px] sm:text-[10px] font-extrabold text-slate-500 whitespace-nowrap">${month.omzet > 0 ? escapeHtml(formatCompactRupiah(month.omzet)) : ''}</span>
+                <div class="w-full rounded-t-xl ${isCurrent ? 'bg-gradient-to-t from-lilac-500 to-tosca-400' : 'bg-gradient-to-t from-lilac-300 to-tosca-200'}" style="height: ${height}%"></div>
+                <span class="text-[10px] font-extrabold ${isCurrent ? 'text-lilac-700' : 'text-slate-400'}">${escapeHtml(month.label)}</span>
+            </div>`;
+    }).join('');
+
+    if (table) {
+        table.innerHTML = months.slice().reverse().map(month => `
+            <tr class="border-b border-slate-100 last:border-0">
+                <td class="py-1.5 pr-2 font-bold text-slate-600 whitespace-nowrap">${escapeHtml(month.label)} ${month.year}</td>
+                <td class="py-1.5 px-2 font-extrabold text-tosca-700 text-right whitespace-nowrap">${escapeHtml(formatRupiah(month.omzet))}</td>
+                <td class="py-1.5 px-2 text-slate-500 text-right">${month.lunas}</td>
+                <td class="py-1.5 pl-2 text-slate-500 text-right">${month.pesanan}</td>
+            </tr>`).join('');
+    }
+}
+
+// ==================== PEMERIKSAAN KESIAPAN DATABASE ====================
+// Daftar ini mengikuti supabase/setup.sql. Kolom yang dicek adalah kolom yang
+// dipakai langsung oleh js/app.js, jadi kalau ada yang hilang ketahuan lebih awal.
+const DB_REQUIRED = [
+    { table: 'admins',            columns: 'email' },
+    { table: 'profiles',          columns: 'user_id, full_name, email' },
+    { table: 'invoices',          columns: 'invoice_code, customer_name, amount, status, unique_code, proof_path' },
+    { table: 'products',          columns: 'name, price, stock, image_url, image_urls, origin_country' },
+    { table: 'product_variants',  columns: 'product_id, name, price, stock' },
+    { table: 'restock_requests',  columns: 'product_id, contact, notified_at' },
+    { table: 'order_items',       columns: null },
+    { table: 'batches',           columns: null },
+    { table: 'country_settings',  columns: null },
+    { table: 'payment_settings',  columns: null },
+    { table: 'vouchers',          columns: null },
+    { table: 'reviews',           columns: null },
+    { table: 'qna_categories',    columns: null },
+    { table: 'qna_items',         columns: null },
+    { table: 'market_sections',   columns: null },
+    { table: 'audit_log',         columns: null },
+    { table: 'push_subscriptions', columns: 'endpoint, p256dh, auth' }
+];
+
+async function checkDatabaseReadiness(options = {}) {
+    if (!sb) return;
+    state.dbCheckRunning = true;
+    renderDbReadiness();
+
+    const rows = [];
+    for (const item of DB_REQUIRED) {
+        const columns = item.columns || '*';
+        // Sengaja query biasa (bukan head/count): HEAD request ke tabel yang belum
+        // ada tetap dijawab 200 oleh PostgREST, sehingga kesiapan database palsu.
+        const { error } = await sb.from(item.table).select(columns).limit(1);
+        if (!error) {
+            rows.push({ table: item.table, ok: true, note: '' });
+            continue;
+        }
+
+        const message = error.message || '';
+
+        // Tabel seperti invoices memang hanya boleh dibaca admin. Kalau pemeriksaan
+        // dijalankan tanpa sesi admin, jangan dianggap "belum siap".
+        if (/permission denied|row-level security/i.test(message)) {
+            rows.push({ table: item.table, ok: null, note: 'Perlu sesi admin untuk diperiksa' });
+            continue;
+        }
+
+        const missingTable = /could not find the table|does not exist|schema cache/i.test(message) && !/column/i.test(message);
+        rows.push({
+            table: item.table,
+            ok: false,
+            note: missingTable
+                ? 'Tabel belum ada'
+                : /column/i.test(message)
+                    ? `Kolom ini belum ada (${columns === '*' ? '?' : columns}) — jalankan setup.sql`
+                    : message.slice(0, 80)
+        });
+    }
+
+    state.dbCheck = { rows, checkedAt: new Date().toISOString() };
+    state.dbCheckRunning = false;
+    renderDbReadiness();
+
+    if (!options.silent) {
+        const broken = rows.filter(row => row.ok === false).length;
+        showToast(broken === 0
+            ? 'Database siap: semua tabel & kolom yang dipakai situs sudah ada.'
+            : `${broken} bagian database belum siap — lihat daftar di kartu Kesiapan Database.`,
+            broken === 0 ? 'success' : 'error');
+    }
+}
+
+function renderDbReadiness() {
+    const box = document.getElementById('db-check-result');
+    const badge = document.getElementById('db-check-badge');
+    const button = document.getElementById('db-check-button');
+    if (!box) return;
+
+    if (button) {
+        button.disabled = Boolean(state.dbCheckRunning);
+        button.textContent = state.dbCheckRunning ? 'Memeriksa...' : 'Periksa Database';
+    }
+
+    if (!state.dbCheck) {
+        if (badge) {
+            badge.textContent = state.dbCheckRunning ? 'Memeriksa...' : 'Belum diperiksa';
+            badge.className = 'px-3 py-1 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-extrabold shrink-0';
+        }
+        box.innerHTML = '<p class="text-xs text-slate-400 font-medium">Klik "Periksa Database" untuk memastikan tabel, kolom, dan aturan akses sudah sesuai dengan supabase/setup.sql.</p>';
+        return;
+    }
+
+    const broken = state.dbCheck.rows.filter(row => row.ok === false);
+    const skipped = state.dbCheck.rows.filter(row => row.ok === null);
+    const ok = broken.length === 0;
+
+    if (badge) {
+        badge.textContent = ok ? 'Siap dipakai' : `${broken.length} belum siap`;
+        badge.className = ok
+            ? 'px-3 py-1 rounded-full bg-tosca-100 text-tosca-700 border border-tosca-200 text-[11px] font-extrabold shrink-0'
+            : 'px-3 py-1 rounded-full bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-extrabold shrink-0';
+    }
+
+    box.innerHTML = ok
+        ? `<p class="text-xs font-bold text-tosca-700">${state.dbCheck.rows.length - skipped.length} bagian database siap${skipped.length > 0 ? `, ${skipped.length} perlu sesi admin (${skipped.map(row => row.table).join(', ')})` : ''}. Diperiksa ${escapeHtml(formatTimestampOrRaw(state.dbCheck.checkedAt))}.</p>`
+        : `<p class="text-xs text-slate-500 font-medium mb-2">Diperiksa ${escapeHtml(formatTimestampOrRaw(state.dbCheck.checkedAt))}. Jalankan <code class="px-1 rounded bg-slate-100">supabase/setup.sql</code> di SQL Editor Supabase untuk bagian di bawah:</p>
+           <div class="flex flex-wrap gap-1.5">${broken.map(row => `<span class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-extrabold text-rose-700" title="${escapeHtml(row.note)}">${escapeHtml(row.table)}</span>`).join('')}</div>
+           <ul class="mt-2 space-y-0.5">${broken.slice(0, 6).map(row => `<li class="text-[11px] text-slate-500">• <strong>${escapeHtml(row.table)}</strong> — ${escapeHtml(row.note)}</li>`).join('')}</ul>`;
+}
+
+// ==================== PUSH NOTIFICATION (PWA) ====================
+// Langganan disimpan di tabel push_subscriptions; pengirimannya lewat
+// scripts/send-push.js (butuh VAPID_PRIVATE_KEY di .env).
+function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const raw = atob(base64);
+    const output = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) output[i] = raw.charCodeAt(i);
+    return output;
+}
+
+async function initPushUi() {
+    const status = document.getElementById('push-status');
+    const enableBtn = document.getElementById('push-enable-btn');
+    const disableBtn = document.getElementById('push-disable-btn');
+    if (!status || !enableBtn) return;
+
+    const unsupported = !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window);
+    const configured = typeof VAPID_PUBLIC_KEY === 'string' && VAPID_PUBLIC_KEY.trim().length > 20;
+
+    if (unsupported) {
+        status.textContent = 'Perangkat/browser ini belum mendukung notifikasi push.';
+        enableBtn.disabled = true;
+        enableBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        return;
+    }
+
+    if (!configured) {
+        status.textContent = 'Belum dikonfigurasi: isi VAPID_PUBLIC_KEY di js/config.js (lihat scripts/gen-vapid.js).';
+        enableBtn.disabled = true;
+        enableBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        return;
+    }
+
+    try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        const granted = Notification.permission === 'granted';
+
+        if (sub && granted) {
+            status.textContent = 'Aktif di perangkat ini. Notifikasi akan muncul walau situs sedang ditutup.';
+            enableBtn.classList.add('hidden');
+            disableBtn?.classList.remove('hidden');
+        } else {
+            status.textContent = Notification.permission === 'denied'
+                ? 'Izin notifikasi diblokir browser. Ubah lewat setelan situs di browser, lalu muat ulang halaman.'
+                : 'Aktifkan untuk menerima pemberitahuan tagihan baru, pembayaran masuk, dan permintaan restock.';
+            enableBtn.classList.remove('hidden');
+            disableBtn?.classList.add('hidden');
+        }
+    } catch (err) {
+        console.warn('Push UI error:', err?.message || err);
+        status.textContent = 'Gagal memeriksa status notifikasi di perangkat ini.';
+    }
+}
+
+async function enablePushNotifications() {
+    if (!sb) return;
+    try {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+            showToast('Izin notifikasi tidak diberikan. Buka setelan situs di browser untuk mengizinkan.', 'error');
+            return;
+        }
+
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY.trim())
+        });
+
+        const json = sub.toJSON();
+        const payload = {
+            endpoint: json.endpoint,
+            p256dh: json.keys?.p256dh || '',
+            auth: json.keys?.auth || '',
+            role: state.user ? 'admin' : 'customer',
+            label: (navigator.userAgent || '').slice(0, 90),
+            user_id: state.user?.id || state.customer?.id || null
+        };
+
+        if (!payload.p256dh || !payload.auth) throw new Error('Kunci langganan push tidak lengkap.');
+
+        const { error } = await sb.from('push_subscriptions').insert([payload]);
+        // 23505 = endpoint sudah terdaftar (perangkat ini pernah aktif) — bukan masalah.
+        if (error && error.code !== '23505') throw error;
+
+        showToast('Notifikasi push aktif di perangkat ini 🔔');
+        initPushUi();
+    } catch (err) {
+        console.error('Aktifkan push error:', err);
+        showToast(err?.message || 'Gagal mengaktifkan notifikasi push.', 'error');
+    }
+}
+
+async function disablePushNotifications() {
+    try {
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.getSubscription();
+        if (sub) await sub.unsubscribe();
+        showToast('Notifikasi push dimatikan di perangkat ini.');
+        initPushUi();
+    } catch (err) {
+        showToast('Gagal mematikan notifikasi.', 'error');
+    }
+}
+
+// ==================== NOTIFIKASI RESTOCK KE CUSTOMER ====================
+function getPendingRestock(productId) {
+    return (state.restockRequests || []).filter(row => row.product_id === productId && !row.notified_at);
+}
+
+function openRestockNotify(productId) {
+    const product = (state.products || []).find(p => p.id === productId);
+    const rows = (state.restockRequests || []).filter(row => row.product_id === productId);
+    const pending = rows.filter(row => !row.notified_at);
+
+    const title = document.getElementById('restock-notify-title');
+    if (title) title.textContent = product ? product.name : 'Permintaan restock';
+
+    const body = document.getElementById('restock-notify-body');
+    if (!body) return;
+
+    if (rows.length === 0) {
+        body.innerHTML = '<p class="text-xs text-slate-400 font-medium">Belum ada customer yang meminta dikabari untuk produk ini.</p>';
+    } else {
+        body.innerHTML = `
+            <p class="text-xs text-slate-500 font-semibold">${pending.length} dari ${rows.length} permintaan belum dikabari. Hubungi mereka, lalu tandai supaya tidak muncul lagi.</p>
+            <div class="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                ${rows.map(row => `
+                    <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs font-extrabold text-slate-700 truncate">${escapeHtml(row.contact)}</p>
+                            <p class="text-[10px] text-slate-400">${escapeHtml(formatTimestampOrRaw(row.created_at))}${row.notified_at ? ' • sudah dikabari' : ''}</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            ${guessChatUrl(row.contact) ? `<a href="${escapeHtml(guessChatUrl(row.contact))}" target="_blank" rel="noopener" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600">Chat</a>` : ''}
+                            <button type="button" data-copy="${escapeHtml(row.contact)}" data-copy-msg="Kontak disalin!" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600">Salin</button>
+                            ${row.notified_at ? '' : `<button type="button" onclick="markRestockNotified(${Number(row.id)})" class="px-2 py-1 rounded-lg bg-tosca-100 border border-tosca-200 text-[10px] font-extrabold text-tosca-700">Tandai</button>`}
+                        </div>
+                    </div>`).join('')}
+            </div>
+            ${pending.length > 0 ? `<button type="button" onclick="markAllRestockNotified('${escapeHtml(productId)}')" class="w-full py-2.5 rounded-2xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold transition">Tandai semua sudah dikabari</button>` : ''}`;
+    }
+
+    openModal('restock-notify-modal');
+}
+
+async function markRestockNotified(requestId) {
+    if (!sb || !state.user) return;
+    const { error } = await sb.from('restock_requests')
+        .update({ notified_at: new Date().toISOString() })
+        .eq('id', requestId);
+
+    if (error) {
+        showToast('Gagal menandai permintaan restock.', 'error');
+        return;
+    }
+
+    const row = (state.restockRequests || []).find(item => Number(item.id) === Number(requestId));
+    if (row) row.notified_at = new Date().toISOString();
+    if (row) openRestockNotify(row.product_id);
+    renderDashboard();
+}
+
+async function markAllRestockNotified(productId) {
+    if (!sb || !state.user) return;
+    const pending = getPendingRestock(productId);
+    if (pending.length === 0) return;
+
+    const stamp = new Date().toISOString();
+    const { error } = await sb.from('restock_requests')
+        .update({ notified_at: stamp })
+        .eq('product_id', productId)
+        .is('notified_at', null);
+
+    if (error) {
+        showToast('Gagal menandai permintaan restock.', 'error');
+        return;
+    }
+
+    pending.forEach(row => { row.notified_at = stamp; });
+    openRestockNotify(productId);
+    renderDashboard();
+    showToast(`${pending.length} permintaan restock ditandai sudah dikabari.`);
+}
+
 // ==================== DASHBOARD ADMIN ====================
 function renderDashboard() {
     if (!state.user) return;
@@ -1685,6 +2076,14 @@ function renderDashboard() {
     setText('dash-orders', String(ordersThisMonth));
     setText('dash-pending', String(state.invoices.filter(inv => inv.status === 'Menunggu Verifikasi').length));
     setText('dash-lowstock', String(state.products.filter(p => p.is_active !== false && (Number(p.stock) || 0) < 3).length));
+
+    renderMonthlyReport();
+    renderDbReadiness();
+    initPushUi();
+
+    // Cek kesiapan database sekali per sesi admin, supaya tabel yang belum dibuat
+    // langsung kelihatan di Dashboard (bukan baru ketahuan saat ada error).
+    if (!state.dbCheck && !state.dbCheckRunning) checkDatabaseReadiness({ silent: true });
 
     // Produk terlaris (data sold_count dari pesanan marketplace)
     const topEl = document.getElementById('dash-top-products');
@@ -1721,6 +2120,7 @@ function renderDashboard() {
                         <div class="flex items-center gap-1.5 shrink-0 max-w-[50%]">
                             <button type="button" data-copy="${escapeHtml(row.contact)}" data-copy-msg="Kontak disalin!" class="text-[11px] font-extrabold text-orange-600 truncate">${escapeHtml(row.contact)}</button>
                             ${guessChatUrl(row.contact) ? `<a href="${escapeHtml(guessChatUrl(row.contact))}" target="_blank" rel="noopener" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600">Chat</a>` : ''}
+                            ${row.notified_at ? '' : `<button type="button" onclick="openRestockNotify('${escapeHtml(row.product_id)}')" class="px-2 py-1 rounded-lg bg-tosca-100 border border-tosca-200 text-[10px] font-extrabold text-tosca-700">Kabari</button>`}
                         </div>
                     </div>`;
             }).join('');
@@ -4798,6 +5198,15 @@ function getProductImages(product) {
     return [...new Set(list.map(safeHttpUrl).filter(Boolean))];
 }
 
+// Rentang harga untuk filter katalog. Angka dalam rupiah.
+const MARKET_PRICE_RANGES = {
+    'ALL': null,
+    'under-100': { min: 0, max: 100000 },
+    '100-300': { min: 100000, max: 300000 },
+    '300-700': { min: 300000, max: 700000 },
+    'over-700': { min: 700000, max: Infinity }
+};
+
 function getVisibleProducts() {
     const keyword = (state.marketSearch || '').trim().toLowerCase();
     let list = getMarketBaseProducts();
@@ -4810,6 +5219,20 @@ function getVisibleProducts() {
 
     if (state.marketCategory !== 'ALL') {
         list = list.filter(p => (p.category || '').trim() === state.marketCategory);
+    }
+
+    // Filter negara asal (kolom origin_country di tabel products).
+    if (state.marketCountry !== 'ALL') {
+        list = list.filter(p => (p.origin_country || '').trim() === state.marketCountry);
+    }
+
+    // Filter rentang harga produk.
+    const range = MARKET_PRICE_RANGES[state.marketPriceRange];
+    if (range) {
+        list = list.filter(p => {
+            const value = Number(p.price) || 0;
+            return value >= range.min && value < range.max;
+        });
     }
 
     if (keyword) {
@@ -4841,6 +5264,43 @@ function handleMarketSortChange(value) {
 function setMarketCategory(category) {
     state.marketCategory = category;
     renderMarketplace();
+}
+
+function setMarketCountry(country) {
+    state.marketCountry = country;
+    renderMarketplace();
+}
+
+function handleMarketPriceFilterChange(value) {
+    state.marketPriceRange = MARKET_PRICE_RANGES[value] === undefined ? 'ALL' : value;
+    renderMarketplace();
+}
+
+// Chip negara asal, dibangun dari produk yang punya kolom origin_country.
+function renderMarketCountries() {
+    const wrap = document.getElementById('market-countries-wrap');
+    const container = document.getElementById('market-countries');
+    if (!wrap || !container) return;
+
+    const countries = [...new Set(getMarketBaseProducts()
+        .map(p => (p.origin_country || '').trim())
+        .filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id'));
+
+    if (state.marketCountry !== 'ALL' && !countries.includes(state.marketCountry)) {
+        state.marketCountry = 'ALL';
+    }
+
+    wrap.classList.toggle('hidden', countries.length === 0);
+    if (countries.length === 0) return;
+
+    const chips = [{ key: 'ALL', label: 'Semua negara' }, ...countries.map(c => ({ key: c, label: c }))];
+    container.innerHTML = chips.map(chip => {
+        const active = state.marketCountry === chip.key;
+        const style = active
+            ? 'bg-lilac-600 text-white border-lilac-600 shadow-sm'
+            : 'bg-white text-slate-600 border-slate-200 hover:border-lilac-300 hover:bg-lilac-50';
+        return `<button type="button" data-market-country="${escapeHtml(chip.key)}" class="${style} px-3.5 py-2 rounded-full border-2 text-[11px] font-extrabold transition whitespace-nowrap">${escapeHtml(chip.label)}</button>`;
+    }).join('');
 }
 
 // Chip kategori dibangun dari data produk, jadi admin tidak perlu mengurus daftar kategori terpisah.
@@ -5245,6 +5705,7 @@ function renderMarketplace() {
 
     adminPanel.classList.toggle('hidden', !state.user);
     renderMarketCategories();
+    renderMarketCountries();
     renderCartBadge();
 
     const products = getVisibleProducts();
@@ -5257,12 +5718,12 @@ function renderMarketplace() {
     const emptyTitle = document.getElementById('product-empty-title');
     const emptyDesc = document.getElementById('product-empty-desc');
     if (emptyTitle && emptyDesc) {
-        const isFiltered = state.marketCategory !== 'ALL';
+        const isFiltered = state.marketCategory !== 'ALL' || state.marketCountry !== 'ALL' || state.marketPriceRange !== 'ALL' || Boolean((state.marketSearch || '').trim());
         emptyTitle.textContent = isFiltered
-            ? `Belum ada produk di kategori "${state.marketCategory}"`
+            ? 'Tidak ada produk yang cocok'
             : 'Belum ada produk ready stock';
         emptyDesc.textContent = isFiltered
-            ? 'Coba pilih kategori lain, atau kembali ke "Semua" untuk melihat semua produk.'
+            ? 'Coba longgarkan filter harga/negara, hapus kata kunci, atau kembali ke "Semua".'
             : 'Pantau terus halaman ini, atau cek update di LINE/X admin ya ✨';
     }
 
@@ -5423,6 +5884,8 @@ function openProductModal(id) {
     if (originalPriceInput) originalPriceInput.value = product && Number(product.original_price) > 0 ? Number(product.original_price) : '';
     document.getElementById('product-stock-input').value = product ? Number(product.stock) : '';
     document.getElementById('product-category-input').value = product ? (product.category || '') : '';
+    const originInput = document.getElementById('product-origin-input');
+    if (originInput) originInput.value = product ? (product.origin_country || '') : '';
     document.getElementById('product-sold-input').value = product ? (Number(product.sold_count) || 0) : 0;
     document.getElementById('product-soldout-input').checked = product ? Boolean(product.is_sold_out) : false;
     document.getElementById('product-showstock-input').checked = product ? product.show_stock !== false : true;
@@ -5509,6 +5972,7 @@ async function handleSaveProduct(e) {
         const payload = {
             name: document.getElementById('product-name-input').value.trim(),
             category: document.getElementById('product-category-input').value.trim(),
+            origin_country: (document.getElementById('product-origin-input')?.value || '').trim(),
             description: document.getElementById('product-desc-input').value.trim(),
             price: Number(document.getElementById('product-price-input').value) || 0,
             original_price: Number(document.getElementById('product-original-price-input')?.value) || 0,
@@ -5544,6 +6008,9 @@ async function handleSaveProduct(e) {
         closeModal('product-modal');
         await fetchAllData();
         showToast(id ? 'Produk diperbarui!' : 'Produk baru ditambahkan!');
+
+        // Ada customer yang menunggu restock? Langsung tawarkan untuk mengabari.
+        if (productId && getPendingRestock(productId).length > 0) openRestockNotify(productId);
     } catch (err) {
         console.error('Simpan produk error:', err);
         showToast(err?.message || 'Gagal menyimpan produk.', 'error');
@@ -7469,5 +7936,24 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         });
     });
 }
+
+// Halaman produk hasil generate (scripts/gen-product-pages.js) membuka
+// index.html?produk=<id>. Tunggu data produk siap, lalu buka detailnya.
+window.addEventListener('load', () => {
+    const productId = new URLSearchParams(window.location.search).get('produk');
+    if (!productId) return;
+
+    let tries = 0;
+    const timer = setInterval(() => {
+        tries += 1;
+        if ((state.products || []).some(product => product.id === productId)) {
+            clearInterval(timer);
+            switchPage('market');
+            openProductDetail(productId);
+        } else if (tries > 24) {
+            clearInterval(timer);
+        }
+    }, 250);
+});
 
 window.addEventListener('DOMContentLoaded', initApp);

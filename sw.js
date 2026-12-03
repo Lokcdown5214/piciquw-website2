@@ -1,6 +1,6 @@
 // Service worker PICIQUW: simpan aset statis supaya situs tetap terbuka saat sinyal jelek.
 // Halaman HTML tetap diambil dari jaringan lebih dulu, jadi perubahan konten tidak tertahan cache.
-const CACHE_NAME = 'piciquw-v14';
+const CACHE_NAME = 'piciquw-v17';
 const PRECACHE = [
     './',
     './index.html',
@@ -27,6 +27,43 @@ self.addEventListener('activate', (event) => {
         caches.keys()
             .then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
             .then(() => self.clients.claim())
+    );
+});
+
+// Notifikasi push dari scripts/send-push.js (payload: { title, body, url }).
+self.addEventListener('push', (event) => {
+    let payload = { title: 'PICIQUW', body: '', url: './' };
+    try {
+        if (event.data) payload = { ...payload, ...event.data.json() };
+    } catch (err) {
+        if (event.data) payload.body = event.data.text();
+    }
+
+    event.waitUntil(self.registration.showNotification(payload.title || 'PICIQUW', {
+        body: payload.body || '',
+        icon: './assets/logo-piciquw-256.jpg',
+        badge: './assets/logo-piciquw-256.jpg',
+        data: { url: payload.url || './' },
+        vibrate: [80, 40, 80]
+    }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    let target = './';
+    try {
+        target = new URL(event.notification.data?.url || './', self.location.origin).href;
+    } catch (err) {
+        target = self.location.origin + '/index.html';
+    }
+
+    event.waitUntil(
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+            for (const client of list) {
+                if (client.url === target && 'focus' in client) return client.focus();
+            }
+            return self.clients.openWindow ? self.clients.openWindow(target) : undefined;
+        })
     );
 });
 

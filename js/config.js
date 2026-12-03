@@ -10,6 +10,11 @@ const PROOF_BUCKET = "piciquw-proofs";
 // email ini tetap dianggap admin agar pemilik tidak bisa terkunci sendiri.
 const OWNER_EMAIL = "jcehyungf@gmail.com";
 
+// Kunci PUBLIK untuk notifikasi push (VAPID). Kunci privat pasangannya ada di
+// .env (VAPID_PRIVATE_KEY) dan hanya dipakai scripts/send-push.js.
+// Buat/ ganti pasangan kunci dengan: bun run push:keys
+const VAPID_PUBLIC_KEY = "BB_arAfVpjW1db96els2jVa_sPEPFIt-iE3aaoRGmySo1mtF3UiYbWHJasi3vJ5M3IGK3ESOvYw_J-CbZ2mlcu0";
+
 // Daftar admin lainnya ada di tabel `admins` di database dan dibaca lewat RLS.
 
 // Domain publik situs, TANPA garis miring di akhir. Dipakai untuk og:image absolut
