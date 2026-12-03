@@ -2364,7 +2364,7 @@ async function openInvoiceVerification(code) {
     }
 }
 
-// ==================== SIMULASI ONGKIR & TOTAL ====================
+// ==================== KALKULATOR HARGA ====================
 // Harga barang diketik dalam mata uang negara asal, lalu dikonversi dengan kurs
 // perkiraan dari js/config.js (SIM_COUNTRY_RATES) dan ditambah ongkir per barang.
 const SIM_KEYPAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', 'back'];
@@ -2400,10 +2400,10 @@ function renderSimulationPage() {
         return `
             <button type="button" onclick="setSimulationCountry('${code}')" aria-pressed="${active}"
                 class="flex flex-col items-center gap-1.5 py-2.5 sm:py-3 rounded-2xl border-2 transition ${active
-                    ? 'border-lilac-400 bg-[#2a1f52]'
-                    : 'border-transparent bg-[#2a204d] hover:bg-[#32265b]'}">
-                <img src="https://flagcdn.com/w40/${info.flag}.png" alt="" loading="lazy" class="w-7 h-7 rounded-full object-cover ring-2 ${active ? 'ring-white/40' : 'ring-white/10'}">
-                <span class="text-[11px] sm:text-xs font-bold text-white">${escapeHtml(info.name)}</span>
+                    ? 'border-lilac-400 bg-lilac-50'
+                    : 'border-slate-200 bg-white hover:border-lilac-300 hover:bg-lilac-50/60'}">
+                <img src="https://flagcdn.com/w40/${info.flag}.png" alt="" loading="lazy" class="w-7 h-7 rounded-full object-cover ring-2 ${active ? 'ring-lilac-300' : 'ring-slate-100'}">
+                <span class="text-[11px] sm:text-xs font-bold ${active ? 'text-lilac-700' : 'text-slate-600'}">${escapeHtml(info.name)}</span>
             </button>`;
     }).join('');
 
@@ -2420,8 +2420,8 @@ function renderSimulationPage() {
 
     const keypad = document.getElementById('sim-keypad');
     keypad.innerHTML = SIM_KEYPAD.map(key => key === 'back'
-        ? `<button type="button" onclick="simulationBackspace()" aria-label="Hapus angka" class="py-3 rounded-xl bg-[#2a204d] hover:bg-[#35285f] active:scale-95 text-lg font-black text-lilac-200 transition">⌫</button>`
-        : `<button type="button" onclick="simulationPress('${key}')" class="py-3 rounded-xl bg-[#2a204d] hover:bg-[#35285f] active:scale-95 text-base sm:text-lg font-extrabold text-white tabular-nums transition">${key}</button>`
+        ? `<button type="button" onclick="simulationBackspace()" aria-label="Hapus angka" class="py-3 rounded-xl bg-white border-2 border-slate-200 hover:border-rose-300 hover:bg-rose-50 active:scale-95 text-lg font-black text-slate-400 transition">⌫</button>`
+        : `<button type="button" onclick="simulationPress('${key}')" class="py-3 rounded-xl bg-white border-2 border-slate-200 hover:border-lilac-300 hover:bg-lilac-50 active:scale-95 text-base sm:text-lg font-extrabold text-slate-800 tabular-nums transition">${key}</button>`
     ).join('');
 
     renderSimulationResult();
@@ -2481,20 +2481,20 @@ function renderSimulationResult() {
     const total = subtotal + shipping;
 
     const row = (label, value, strong = false) => `
-        <div class="flex items-center justify-between gap-3 py-2 border-b border-white/10 last:border-0">
-            <span class="text-[11px] sm:text-xs font-semibold text-lilac-200/70">${label}</span>
-            <span class="text-xs sm:text-sm font-extrabold ${strong ? 'text-tosca-300' : 'text-white'} text-right">${value}</span>
+        <div class="flex items-center justify-between gap-3 py-2 border-b border-slate-100 last:border-0">
+            <span class="text-[11px] sm:text-xs font-semibold text-slate-500">${label}</span>
+            <span class="text-xs sm:text-sm font-extrabold ${strong ? 'text-tosca-700' : 'text-slate-800'} text-right">${value}</span>
         </div>`;
 
     box.innerHTML = `
-        <div class="relative overflow-hidden bg-gradient-to-br from-lilac-500 via-lilac-600 to-tosca-600 p-5 sm:p-7">
+        <div class="relative overflow-hidden bg-gradient-to-br from-lilac-500 via-lilac-600 to-tosca-500 p-5 sm:p-7">
             <span class="absolute -top-16 -right-16 w-52 h-52 rounded-full bg-white/10" aria-hidden="true"></span>
-            <span class="absolute -bottom-24 -left-10 w-56 h-56 rounded-full bg-white/5" aria-hidden="true"></span>
+            <span class="absolute -bottom-24 -left-10 w-56 h-56 rounded-full bg-white/10" aria-hidden="true"></span>
             <div class="relative">
-                <img src="https://flagcdn.com/w40/${info.flag}.png" alt="" class="w-9 h-9 rounded-full object-cover ring-2 ring-white/50">
-                <p class="mt-4 text-[11px] sm:text-xs font-bold text-white/75">Estimasi harga per orang</p>
+                <img src="https://flagcdn.com/w40/${info.flag}.png" alt="" class="w-9 h-9 rounded-full object-cover ring-2 ring-white/60">
+                <p class="mt-4 text-[11px] sm:text-xs font-bold text-white/80">Estimasi harga per orang</p>
                 <p class="font-display text-4xl sm:text-5xl font-black text-white mt-0.5 drop-shadow-sm">${formatRupiah(total)}</p>
-                <p class="text-[11px] sm:text-xs font-semibold text-white/85 mt-1.5">Untuk ${qty} barang barengan.</p>
+                <p class="text-[11px] sm:text-xs font-semibold text-white/90 mt-1.5">Untuk ${qty} barang barengan.</p>
             </div>
         </div>
 
@@ -2505,9 +2505,9 @@ function renderSimulationResult() {
             ${row('Ongkir', formatRupiah(shipping))}
             ${row('Kurs dipakai', info.symbol + '1 = ' + formatRupiah(info.kurs), true)}
 
-            <p class="text-[11px] font-bold text-lilac-200/70 mt-auto pt-4 mb-2">Siap jajan? Chat admin</p>
+            <p class="text-[11px] font-bold text-slate-400 mt-auto pt-4 mb-2">Siap jajan? Chat admin</p>
             <a href="https://line.me/ti/p/xB6NJvKz2t" target="_blank" rel="noopener noreferrer"
-                class="flex items-center justify-between gap-2 px-4 py-3.5 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white text-xs sm:text-sm font-extrabold transition">
+                class="flex items-center justify-between gap-2 px-4 py-3.5 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-lilac-200 transition">
                 <span class="flex items-center gap-2">
                     <i data-lucide="message-circle" class="w-4 h-4 shrink-0"></i>
                     <span>Chat Admin PICIQUW</span>
@@ -2515,14 +2515,14 @@ function renderSimulationResult() {
                 <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0"></i>
             </a>
             <button type="button" onclick="openCsChat()"
-                class="w-full mt-2 flex items-center justify-between gap-2 px-4 py-3.5 rounded-2xl bg-[#1a1336] hover:bg-[#241a44] border border-[#33265c] text-white text-xs sm:text-sm font-extrabold transition">
+                class="w-full mt-2 flex items-center justify-between gap-2 px-4 py-3.5 rounded-2xl bg-white hover:bg-slate-50 border-2 border-slate-200 text-slate-700 text-xs sm:text-sm font-extrabold transition">
                 <span class="flex items-center gap-2">
-                    <i data-lucide="sparkles" class="w-4 h-4 shrink-0 text-tosca-300"></i>
+                    <i data-lucide="sparkles" class="w-4 h-4 shrink-0 text-tosca-600"></i>
                     <span>Tanya PICIQUW (asisten)</span>
                 </span>
-                <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0 opacity-60"></i>
+                <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0 opacity-50"></i>
             </button>
-            <p class="text-[10px] sm:text-[11px] font-semibold text-lilac-200/50 mt-3 leading-relaxed">Perkiraan internal, bukan tagihan resmi. Ongkir final dihitung saat packing.</p>
+            <p class="text-[10px] sm:text-[11px] font-semibold text-slate-400 mt-3 leading-relaxed">Perkiraan internal, bukan tagihan resmi. Ongkir final dihitung saat packing.</p>
         </div>`;
 
     if (window.lucide) lucide.createIcons();
