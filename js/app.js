@@ -12,7 +12,7 @@ let state = {
     myInvoices: [],             // tagihan milik customer yang login
     authMode: 'login',          // 'login' | 'register' di modal akun customer
     comingSoonMap: { KR: false, CH: false, JP: true, THAI: true },
-    simOverrides: {},           // kurs & ongkir kalkulator yang diubah admin (tabel country_settings)
+    simOverrides: {},           // kurs kalkulator yang diubah admin (tabel country_settings)
     batches: [],
     invoices: [],
     products: [],
@@ -823,10 +823,9 @@ async function fetchAllData() {
         if (settingsRes.data) {
             settingsRes.data.forEach(row => {
                 state.comingSoonMap[row.country] = row.coming_soon;
-                // Kurs & ongkir boleh kosong (database lama): kalau kosong, pakai nilai di config.js.
+                // Kurs boleh kosong (database lama): kalau kosong, pakai nilai di config.js.
                 state.simOverrides[row.country] = {
-                    kurs: row.kurs == null ? null : Number(row.kurs),
-                    perItem: row.ongkir_per_item == null ? null : Number(row.ongkir_per_item)
+                    kurs: row.kurs == null ? null : Number(row.kurs)
                 };
             });
         }
@@ -2371,8 +2370,8 @@ async function openInvoiceVerification(code) {
 }
 
 // ==================== KALKULATOR HARGA ====================
-// Harga barang diketik dalam mata uang negara asal, lalu dikonversi dengan kurs
-// perkiraan dari js/config.js (SIM_COUNTRY_RATES) dan ditambah ongkir per barang.
+// Harga barang diketik dalam mata uang negara asal, lalu dikonversi ke Rupiah
+// memakai kurs perkiraan dari js/config.js (SIM_COUNTRY_RATES).
 const SIM_KEYPAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', 'back'];
 const SIM_MAX_DIGITS = 9;
 
@@ -2384,21 +2383,17 @@ function getSimulationState() {
     return state.simulation;
 }
 
-// Kurs & ongkir bisa diubah admin lewat Pengaturan Negara (tabel country_settings).
+// Kurs bisa diubah admin lewat Pengaturan Negara (tabel country_settings).
 // Nilai di database menang; kalau kosong, pakai SIM_COUNTRY_RATES di config.js.
 function getSimulationRates(code) {
     const base = SIM_COUNTRY_RATES[code];
     if (!base) return null;
     const override = (state.simOverrides || {})[code] || {};
     const hasKurs = Number(override.kurs) > 0;
-    const hasPerItem = override.perItem != null
-        && Number.isFinite(Number(override.perItem))
-        && Number(override.perItem) >= 0;
     return {
         ...base,
         kurs: hasKurs ? Number(override.kurs) : base.kurs,
-        perItem: hasPerItem ? Number(override.perItem) : base.perItem,
-        custom: hasKurs || hasPerItem
+        custom: hasKurs
     };
 }
 
@@ -2501,8 +2496,7 @@ function renderSimulationResult() {
     const qty = Math.max(1, Number(sim.qty) || 1);
     const itemPrice = Math.round(priceLocal * (Number(info.kurs) || 0));
     const subtotal = itemPrice * qty;
-    const shipping = Math.round(Number(info.perItem) || 0) * qty;
-    const total = subtotal + shipping;
+    const total = subtotal;
 
     const row = (label, value, strong = false) => `
         <div class="flex items-center justify-between gap-3 py-2 border-b border-slate-100 last:border-0">
@@ -2526,7 +2520,6 @@ function renderSimulationResult() {
             ${row('Asal negara', escapeHtml(info.name))}
             ${row('Barang', qty + ' barang')}
             ${row('Harga barang', formatRupiah(subtotal))}
-            ${row('Ongkir', formatRupiah(shipping))}
             ${row('Kurs dipakai', info.symbol + '1 = ' + formatRupiah(info.kurs), true)}
 
             <p class="text-[11px] font-bold text-slate-400 mt-auto pt-4 mb-2">Siap jajan? Chat admin</p>
@@ -2546,7 +2539,7 @@ function renderSimulationResult() {
                 </span>
                 <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0 opacity-50"></i>
             </button>
-            <p class="text-[10px] sm:text-[11px] font-semibold text-slate-400 mt-3 leading-relaxed">Perkiraan internal, bukan tagihan resmi. Ongkir final dihitung saat packing.</p>
+            <p class="text-[10px] sm:text-[11px] font-semibold text-slate-400 mt-3 leading-relaxed">Perkiraan internal, bukan tagihan resmi. Harga final dihitung admin saat packing.</p>
         </div>`;
 
     if (window.lucide) lucide.createIcons();
@@ -5557,7 +5550,7 @@ function openSettingsModal() {
     openModal('settings-modal');
 }
 
-// --- Kurs & ongkir kalkulator (disimpan di country_settings) ---
+// --- Kurs kalkulator (disimpan di country_settings) ---
 function getSettingsRateCountry() {
     return document.getElementById('settings-rate-country')?.value || 'KR';
 }
@@ -5576,9 +5569,7 @@ function renderSettingsRateForm() {
     const rates = getSimulationRates(code);
 
     const kursInput = document.getElementById('settings-rate-kurs');
-    const ongkirInput = document.getElementById('settings-rate-ongkir');
     if (kursInput) kursInput.value = rates.kurs;
-    if (ongkirInput) ongkirInput.value = rates.perItem;
 
     const hint = document.getElementById('settings-rate-kurs-hint');
     if (hint) hint.textContent = `${rates.symbol}1 = ${formatRupiah(rates.kurs)}`;
@@ -5597,23 +5588,20 @@ async function saveCountryRate(reset = false) {
     const base = SIM_COUNTRY_RATES[code];
 
     let kurs = base.kurs;
-    let perItem = base.perItem;
 
     if (!reset) {
         kurs = Number(document.getElementById('settings-rate-kurs')?.value);
-        perItem = Number(document.getElementById('settings-rate-ongkir')?.value);
         if (!(kurs > 0)) return showToast('Kurs harus lebih dari 0.', 'error');
-        if (!(perItem >= 0)) return showToast('Ongkir tidak boleh negatif.', 'error');
     }
 
-    const { error } = await sb.from('country_settings').upsert({ country: code, kurs, ongkir_per_item: perItem });
+    const { error } = await sb.from('country_settings').upsert({ country: code, kurs });
 
     if (error) {
         showToast('Gagal menyimpan kurs. Pastikan kolom kurs sudah ada di database.', 'error');
         return;
     }
 
-    state.simOverrides[code] = { kurs, perItem };
+    state.simOverrides[code] = { kurs };
     renderSettingsRateForm();
     if (!document.getElementById('page-simulasi')?.classList.contains('hidden')) renderSimulationPage();
     showToast(`Kurs ${base.name} disimpan: ${base.symbol}1 = ${formatRupiah(kurs)}`);

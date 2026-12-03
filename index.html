@@ -41,7 +41,7 @@
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.20.3/dist/xlsx.full.min.js"></script>
 
     <!-- Pengaturan aplikasi (dimuat di head agar siap sebelum halaman tampil) -->
-    <script src="js/config.js?v=14"></script>
+    <script src="js/config.js?v=15"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
     <link rel="stylesheet" href="css/tailwind.css?v=28">
@@ -475,7 +475,7 @@
             <div class="clean-card rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                     <h2 class="font-display text-xl sm:text-2xl font-black text-slate-800">Kalkulator Harga</h2>
-                    <p class="text-slate-500 text-xs sm:text-sm font-medium mt-1">Perkirakan harga barang dari 4 negara asal plus ongkirnya dalam satu halaman.</p>
+                    <p class="text-slate-500 text-xs sm:text-sm font-medium mt-1">Konversi harga barang dari 4 negara asal ke Rupiah dalam satu halaman.</p>
                 </div>
                 <button type="button" onclick="switchPage('simulasi')" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-tosca-500 to-emerald-500 hover:from-tosca-600 hover:to-emerald-600 text-white text-sm font-extrabold shadow-md shadow-tosca-200 transition flex items-center justify-center gap-1.5 shrink-0">
                     <i data-lucide="calculator" class="w-4 h-4"></i>
@@ -484,7 +484,7 @@
             </div>
         </section>
 
-        <!-- ==================== PAGE: SIMULASI ONGKIR & TOTAL ==================== -->
+        <!-- ==================== PAGE: KALKULATOR HARGA ==================== -->
         <section id="page-simulasi" class="hidden max-w-6xl mx-auto space-y-5 sm:space-y-6">
             <div class="text-center max-w-2xl mx-auto">
                 <div class="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full bg-white border-2 border-tosca-200 text-[11px] sm:text-xs font-extrabold text-tosca-700 mb-3 shadow-sm tracking-wide max-w-full">
@@ -494,7 +494,7 @@
                     Kalkulator Harga
                 </h1>
                 <p class="text-slate-600 text-sm sm:text-base mt-1 font-medium leading-relaxed px-1">
-                    Perkirakan harga barang dari negara asal ditambah ongkir sebelum kamu ikut batch.
+                    Perkirakan harga barang dari negara asal dalam Rupiah sebelum kamu ikut batch.
                 </p>
             </div>
 
@@ -543,12 +543,11 @@
                                 <button type="button" onclick="changeSimulationQty(1)" aria-label="Tambah jumlah" class="w-12 h-12 rounded-2xl bg-tosca-50 border-2 border-tosca-200 hover:bg-tosca-100 active:scale-95 text-xl font-black text-tosca-700 transition shrink-0">+</button>
                             </div>
                             <div id="sim-help" class="hidden px-3.5 py-3 rounded-2xl bg-white border-2 border-slate-200 text-[11px] text-slate-500 leading-relaxed">
-                                Jumlah barang dipakai untuk mengalikan harga dan ongkir. Ongkir dihitung per barang, bukan per kilogram, karena tiap barang punya ukuran berbeda.
+                                Jumlah barang dipakai untuk mengalikan harga barang yang sudah dikonversi ke Rupiah.
                             </div>
-                            <p class="text-[11px] text-slate-400 font-semibold">Ongkir lokal dari seller kamu tanggung sendiri.</p>
                             <div class="flex items-start gap-2 px-3.5 py-3 rounded-2xl bg-white border-2 border-slate-200 text-[11px] text-slate-500 leading-relaxed">
                                 <i data-lucide="info" class="w-4 h-4 text-tosca-600 shrink-0 mt-0.5"></i>
-                                <span>Untuk Korea, China, Jepang, dan Thailand, ongkir lokal dari seller belum termasuk karena berubah-ubah — tanyakan ke seller dulu.</span>
+                                <span>Harga belum termasuk ongkir dari seller maupun pengiriman ke Indonesia — hubungi admin untuk hitungannya.</span>
                             </div>
                         </div>
                     </div>
@@ -570,8 +569,8 @@
                     </div>
                     <ul class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 mt-4 text-[11px] sm:text-xs font-semibold text-slate-600">
                         <li class="flex items-start gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-tosca-500 shrink-0 mt-0.5"></i><span>Kurs yang dipakai adalah perkiraan admin, bukan kurs bank.</span></li>
-                        <li class="flex items-start gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-tosca-500 shrink-0 mt-0.5"></i><span>Sudah termasuk fee transfer, warehouse, dan admin.</span></li>
-                        <li class="flex items-start gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-tosca-500 shrink-0 mt-0.5"></i><span>Album dan photocard bisa punya hitungan ongkir berbeda.</span></li>
+                        <li class="flex items-start gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-tosca-500 shrink-0 mt-0.5"></i><span>Ongkir dan biaya tambahan dihitung admin saat packing.</span></li>
+                        <li class="flex items-start gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-tosca-500 shrink-0 mt-0.5"></i><span>Harga barang mengikuti promo dan kurs saat dibeli.</span></li>
                         <li class="flex items-start gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-tosca-500 shrink-0 mt-0.5"></i><span>Hubungi admin sesuai asal negara barangmu.</span></li>
                     </ul>
                 </div>
@@ -3196,12 +3195,12 @@
             </div>
             <div class="space-y-2.5" id="settings-country-list"></div>
 
-            <!-- Kurs & ongkir kalkulator harga -->
+            <!-- Kurs kalkulator harga -->
             <div class="mt-5 pt-5 border-t-2 border-slate-100 space-y-3">
                 <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2">
                         <i data-lucide="calculator" class="w-4 h-4 text-lilac-600"></i>
-                        <h4 class="text-xs font-extrabold text-slate-700 uppercase tracking-wide">Kurs &amp; ongkir</h4>
+                        <h4 class="text-xs font-extrabold text-slate-700 uppercase tracking-wide">Kurs kalkulator</h4>
                     </div>
                     <span id="settings-rate-status" class="text-[10px] font-bold text-slate-400"></span>
                 </div>
@@ -3209,19 +3208,12 @@
                     <label for="settings-rate-country" class="block text-xs font-bold text-slate-600 mb-1.5">Negara</label>
                     <select id="settings-rate-country" onchange="renderSettingsRateForm()" class="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-bold text-slate-800"></select>
                 </div>
-                <div class="grid grid-cols-2 gap-2.5">
-                    <div>
-                        <label for="settings-rate-kurs" class="block text-xs font-bold text-slate-600 mb-1.5">Kurs (Rp)</label>
-                        <input type="number" id="settings-rate-kurs" min="1" step="1" inputmode="numeric" class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-extrabold text-slate-800 tabular-nums">
-                        <p id="settings-rate-kurs-hint" class="text-[10px] font-semibold text-slate-400 mt-1"></p>
-                    </div>
-                    <div>
-                        <label for="settings-rate-ongkir" class="block text-xs font-bold text-slate-600 mb-1.5">Ongkir/barang</label>
-                        <input type="number" id="settings-rate-ongkir" min="0" step="500" inputmode="numeric" class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-extrabold text-slate-800 tabular-nums">
-                        <p class="text-[10px] font-semibold text-slate-400 mt-1">Rupiah</p>
-                    </div>
+                <div>
+                    <label for="settings-rate-kurs" class="block text-xs font-bold text-slate-600 mb-1.5">Kurs (Rp)</label>
+                    <input type="number" id="settings-rate-kurs" min="1" step="1" inputmode="numeric" class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-sm font-extrabold text-slate-800 tabular-nums">
+                    <p id="settings-rate-kurs-hint" class="text-[10px] font-semibold text-slate-400 mt-1"></p>
                 </div>
-                <p class="text-[10px] text-slate-400 leading-relaxed">Langsung dipakai di halaman Kalkulator Harga. Kosongkan nilai bawaan dengan tombol "Pakai bawaan".</p>
+                <p class="text-[10px] text-slate-400 leading-relaxed">Langsung dipakai di halaman Kalkulator Harga. Kembalikan ke nilai bawaan dengan tombol "Pakai bawaan".</p>
                 <div class="flex items-center gap-2">
                     <button type="button" onclick="saveCountryRate(true)" class="px-3.5 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-extrabold transition">Pakai bawaan</button>
                     <button type="button" onclick="saveCountryRate(false)" class="flex-1 py-2.5 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white text-xs font-extrabold shadow-md shadow-lilac-200 transition">Simpan Kurs</button>
@@ -3401,6 +3393,6 @@
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
     <script src="js/vendor/qrcode.bundle.js?v=1" defer></script>
-    <script src="js/app.js?v=69" defer></script>
+    <script src="js/app.js?v=70" defer></script>
 </body>
 </html>
