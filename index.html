@@ -44,7 +44,7 @@
     <script src="js/config.js?v=15"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=28">
+    <link rel="stylesheet" href="css/tailwind.css?v=29">
     <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -487,92 +487,108 @@
         <!-- ==================== PAGE: KALKULATOR HARGA ==================== -->
         <section id="page-simulasi" class="hidden max-w-6xl mx-auto space-y-5 sm:space-y-6">
             <div class="text-center max-w-2xl mx-auto">
-                <div class="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full bg-white border-2 border-tosca-200 text-[11px] sm:text-xs font-extrabold text-tosca-700 mb-3 shadow-sm tracking-wide max-w-full">
-                    <span class="truncate">KALKULATOR HARGA ✨</span>
+                <div class="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-1.5 rounded-full bg-white border-2 border-lilac-200 text-[11px] sm:text-xs font-extrabold text-lilac-700 mb-3 shadow-sm tracking-wide max-w-full">
+                    <span class="truncate">HITUNG DULU, JASTIP KEMUDIAN ✨</span>
                 </div>
                 <h1 class="font-display text-3xl sm:text-5xl font-black tracking-wide bg-gradient-to-r from-lilac-600 via-purple-500 to-tosca-500 bg-clip-text text-transparent pb-1 sm:pb-2">
                     Kalkulator Harga
                 </h1>
                 <p class="text-slate-600 text-sm sm:text-base mt-1 font-medium leading-relaxed px-1">
-                    Perkirakan harga barang dari negara asal dalam Rupiah sebelum kamu ikut batch.
+                    Barang incaranmu kami hargai dalam Rupiah pakai kurs yang kami pakai, jadi kamu tahu kisaran biayanya sebelum ikut batch.
                 </p>
             </div>
 
-            <div class="clean-card rounded-3xl p-3 sm:p-6 space-y-4 sm:space-y-5">
-                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-stretch">
+            <div class="grid grid-cols-1 lg:grid-cols-[1.05fr_0.95fr] gap-4 sm:gap-5 items-start">
 
-                    <!-- Langkah 1-3 -->
-                    <div class="rounded-3xl bg-slate-50/80 border-2 border-slate-200 p-4 sm:p-6 space-y-5 sm:space-y-6">
-                        <div class="space-y-3">
-                            <div class="flex items-center gap-2.5">
-                                <span class="w-7 h-7 rounded-full bg-lilac-500 text-white text-xs font-black flex items-center justify-center shrink-0">1</span>
-                                <h2 class="text-sm sm:text-base font-extrabold text-slate-800">Asal negara barang</h2>
-                            </div>
-                            <div id="sim-countries" class="grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
-                            <div class="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-lilac-50 border-2 border-lilac-200 text-[11px] sm:text-xs font-semibold text-lilac-700">
-                                <i data-lucide="globe" class="w-4 h-4 text-tosca-600 shrink-0"></i>
-                                <span id="sim-kurs">Kurs aktif</span>
-                            </div>
+                <!-- Kolom isian -->
+                <div class="clean-card rounded-3xl p-4 sm:p-6 space-y-5">
+                    <div>
+                        <h2 class="font-display text-lg sm:text-xl font-black text-slate-800">Pilih asal &amp; isi harga</h2>
+                        <p class="text-xs sm:text-sm text-slate-500 font-medium mt-1">Kurs menyesuaikan negara yang kamu pilih.</p>
+                    </div>
+
+                    <div class="space-y-2">
+                        <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Asal barang</p>
+                        <div id="sim-countries" class="flex flex-wrap gap-2"></div>
+                    </div>
+
+                    <div class="space-y-2">
+                        <label for="sim-price-input" class="block text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Harga barang di toko</label>
+                        <div class="flex items-center gap-2 px-4 py-3.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus-within:border-lilac-400 transition">
+                            <span id="sim-symbol" class="text-lg font-extrabold text-lilac-500">₩</span>
+                            <input id="sim-price-input" type="text" inputmode="numeric" autocomplete="off" placeholder="0"
+                                oninput="simulationTypePrice(this.value)"
+                                class="flex-1 min-w-0 bg-transparent outline-none font-display text-2xl sm:text-3xl font-black text-slate-900 tabular-nums">
                         </div>
+                        <p class="text-[11px] font-semibold text-slate-400">Tulis angka apa adanya, tanpa titik atau koma.</p>
+                    </div>
 
-                        <div class="space-y-2.5">
-                            <div class="flex items-center gap-2.5">
-                                <span class="w-7 h-7 rounded-full bg-lilac-500 text-white text-xs font-black flex items-center justify-center shrink-0">2</span>
-                                <h2 class="text-sm sm:text-base font-extrabold text-slate-800">Harga per barang</h2>
-                            </div>
-                            <div class="flex items-center justify-between gap-3 px-4 py-4 sm:py-5 rounded-2xl bg-white border-2 border-slate-200">
-                                <span id="sim-symbol" class="text-base font-extrabold text-slate-400">₩</span>
-                                <span id="sim-price" class="font-display text-3xl sm:text-4xl font-black text-slate-900 tabular-nums">0</span>
-                            </div>
-                            <div id="sim-keypad" class="grid grid-cols-3 gap-2"></div>
-                            <p id="sim-price-hint" class="text-[11px] font-semibold text-slate-400">Masukkan harga dalam mata uang negara asal.</p>
+                    <div class="space-y-2">
+                        <div class="flex items-baseline justify-between gap-2">
+                            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Jumlah</p>
+                            <p class="text-[11px] font-semibold text-slate-400">harga dikali sebanyak ini</p>
                         </div>
-
-                        <div class="space-y-2.5">
-                            <div class="flex items-center gap-2.5">
-                                <span class="w-7 h-7 rounded-full bg-lilac-500 text-white text-xs font-black flex items-center justify-center shrink-0">3</span>
-                                <h2 class="text-sm sm:text-base font-extrabold text-slate-800">Jumlah barang</h2>
-                                <button type="button" onclick="toggleSimulationHelp()" class="ml-auto text-[11px] font-bold text-slate-400 hover:text-lilac-600 transition flex items-center gap-1">
-                                    <i data-lucide="help-circle" class="w-3.5 h-3.5"></i>
-                                    <span>Apa ini?</span>
-                                </button>
-                            </div>
-                            <div class="flex items-center gap-2">
-                                <button type="button" onclick="changeSimulationQty(-1)" aria-label="Kurangi jumlah" class="w-12 h-12 rounded-2xl bg-white border-2 border-slate-200 hover:border-lilac-300 hover:bg-lilac-50 active:scale-95 text-xl font-black text-slate-500 transition shrink-0">−</button>
-                                <div id="sim-qty" class="flex-1 h-12 rounded-2xl bg-white border-2 border-slate-200 text-slate-900 font-display text-xl font-black flex items-center justify-center tabular-nums">1</div>
-                                <button type="button" onclick="changeSimulationQty(1)" aria-label="Tambah jumlah" class="w-12 h-12 rounded-2xl bg-tosca-50 border-2 border-tosca-200 hover:bg-tosca-100 active:scale-95 text-xl font-black text-tosca-700 transition shrink-0">+</button>
-                            </div>
-                            <div id="sim-help" class="hidden px-3.5 py-3 rounded-2xl bg-white border-2 border-slate-200 text-[11px] text-slate-500 leading-relaxed">
-                                Jumlah barang dipakai untuk mengalikan harga barang yang sudah dikonversi ke Rupiah.
-                            </div>
-                            <div class="flex items-start gap-2 px-3.5 py-3 rounded-2xl bg-white border-2 border-slate-200 text-[11px] text-slate-500 leading-relaxed">
-                                <i data-lucide="info" class="w-4 h-4 text-tosca-600 shrink-0 mt-0.5"></i>
-                                <span>Harga belum termasuk ongkir dari seller maupun pengiriman ke Indonesia — hubungi admin untuk hitungannya.</span>
-                            </div>
+                        <div class="inline-flex items-center gap-1 p-1 rounded-2xl bg-slate-50 border-2 border-slate-200">
+                            <button type="button" onclick="changeSimulationQty(-1)" aria-label="Kurangi jumlah" class="w-11 h-11 rounded-xl bg-white border border-slate-200 hover:border-lilac-300 hover:bg-lilac-50 active:scale-95 text-xl font-black text-slate-500 transition">−</button>
+                            <span id="sim-qty" class="w-12 text-center font-display text-lg font-black text-slate-900 tabular-nums">1</span>
+                            <button type="button" onclick="changeSimulationQty(1)" aria-label="Tambah jumlah" class="w-11 h-11 rounded-xl bg-white border border-slate-200 hover:border-tosca-300 hover:bg-tosca-50 active:scale-95 text-xl font-black text-tosca-700 transition">+</button>
                         </div>
                     </div>
 
-                    <!-- Kartu hasil -->
-                    <div id="sim-result" class="rounded-3xl overflow-hidden border-2 border-slate-200 bg-white flex flex-col"></div>
+                    <div class="flex items-center gap-2 px-3.5 py-3 rounded-2xl bg-tosca-50 border-2 border-tosca-200">
+                        <i data-lucide="badge-percent" class="w-4 h-4 text-tosca-700 shrink-0"></i>
+                        <p id="sim-kurs" class="text-[11px] sm:text-xs font-extrabold text-tosca-800">Kurs aktif</p>
+                    </div>
                 </div>
 
-                <!-- Catatan penting -->
-                <div class="rounded-3xl bg-white border-2 border-slate-200 p-4 sm:p-6">
-                    <div class="flex items-center gap-3">
-                        <span class="w-11 h-11 rounded-2xl bg-gradient-to-br from-lilac-500 to-tosca-500 text-white flex items-center justify-center shrink-0">
-                            <i data-lucide="package" class="w-5 h-5"></i>
-                        </span>
-                        <div class="min-w-0">
-                            <h2 class="text-sm sm:text-base font-extrabold text-slate-800">Catatan penting</h2>
-                            <p class="text-[11px] sm:text-xs font-semibold text-slate-400">Cara estimasi ini dihitung</p>
+                <!-- Struk estimasi -->
+                <div class="rounded-3xl overflow-hidden border-2 border-slate-200 bg-white">
+                    <div class="flex items-center justify-between gap-2 px-5 py-3 bg-gradient-to-r from-lilac-500 to-tosca-500 text-white">
+                        <span class="text-[10px] sm:text-[11px] font-extrabold tracking-[0.18em]">STRUK ESTIMASI</span>
+                        <span class="text-[10px] sm:text-[11px] font-bold text-white/80">PICIQUW</span>
+                    </div>
+                    <div class="px-5 py-5">
+                        <div id="sim-receipt" class="space-y-2.5 font-mono text-[11px] sm:text-xs"></div>
+                        <div class="border-t-2 border-dashed border-slate-200 mt-4 pt-3.5">
+                            <p class="text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Perkiraan total</p>
+                            <p id="sim-total" class="font-display text-3xl sm:text-4xl font-black text-lilac-600 tabular-nums mt-0.5">Rp 0</p>
+                            <p class="text-[10px] sm:text-[11px] font-semibold text-slate-400 mt-1">Belum termasuk ongkir dan biaya admin.</p>
                         </div>
                     </div>
-                    <ul class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 mt-4 text-[11px] sm:text-xs font-semibold text-slate-600">
-                        <li class="flex items-start gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-tosca-500 shrink-0 mt-0.5"></i><span>Kurs yang dipakai adalah perkiraan admin, bukan kurs bank.</span></li>
-                        <li class="flex items-start gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-tosca-500 shrink-0 mt-0.5"></i><span>Ongkir dan biaya tambahan dihitung admin saat packing.</span></li>
-                        <li class="flex items-start gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-tosca-500 shrink-0 mt-0.5"></i><span>Harga barang mengikuti promo dan kurs saat dibeli.</span></li>
-                        <li class="flex items-start gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-tosca-500 shrink-0 mt-0.5"></i><span>Hubungi admin sesuai asal negara barangmu.</span></li>
-                    </ul>
+                    <div class="px-5 pb-5 space-y-2">
+                        <a href="https://line.me/ti/p/xB6NJvKz2t" target="_blank" rel="noopener noreferrer"
+                            class="flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-lilac-200 transition">
+                            <span class="flex items-center gap-2">
+                                <i data-lucide="message-circle" class="w-4 h-4 shrink-0"></i>
+                                <span>Chat admin</span>
+                            </span>
+                            <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0"></i>
+                        </a>
+                        <button type="button" onclick="openCsChat()"
+                            class="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-white hover:bg-slate-50 border-2 border-slate-200 text-slate-700 text-xs sm:text-sm font-extrabold transition">
+                            <span class="flex items-center gap-2">
+                                <i data-lucide="sparkles" class="w-4 h-4 shrink-0 text-tosca-600"></i>
+                                <span>Tanya asisten PICIQUW</span>
+                            </span>
+                            <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0 opacity-50"></i>
+                        </button>
+                        <p class="text-[10px] font-semibold text-slate-400 pt-1">Perkiraan internal — bukan tagihan resmi.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Perlu kamu tahu -->
+            <div class="clean-card rounded-3xl p-4 sm:p-6">
+                <div class="flex items-center gap-2.5">
+                    <span class="w-9 h-9 rounded-xl bg-lilac-100 text-lilac-600 flex items-center justify-center shrink-0">
+                        <i data-lucide="lightbulb" class="w-4 h-4"></i>
+                    </span>
+                    <h2 class="font-display text-base sm:text-lg font-black text-slate-800">Perlu kamu tahu</h2>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 text-[11px] sm:text-xs font-semibold text-slate-600 leading-relaxed">
+                    <p class="p-3 rounded-2xl bg-slate-50 border border-slate-200">Kurs bisa berubah kapan saja. Angka di sini memakai kurs terakhir yang diatur admin.</p>
+                    <p class="p-3 rounded-2xl bg-slate-50 border border-slate-200">Ongkir seller, pengiriman ke Indonesia, dan biaya admin belum masuk hitungan.</p>
+                    <p class="p-3 rounded-2xl bg-slate-50 border border-slate-200">Harga promo atau limited edition bisa berbeda saat barang benar-benar dibeli.</p>
                 </div>
             </div>
         </section>
@@ -3393,6 +3409,6 @@
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
     <script src="js/vendor/qrcode.bundle.js?v=1" defer></script>
-    <script src="js/app.js?v=70" defer></script>
+    <script src="js/app.js?v=71" defer></script>
 </body>
 </html>

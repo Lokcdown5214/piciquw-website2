@@ -2372,7 +2372,6 @@ async function openInvoiceVerification(code) {
 // ==================== KALKULATOR HARGA ====================
 // Harga barang diketik dalam mata uang negara asal, lalu dikonversi ke Rupiah
 // memakai kurs perkiraan dari js/config.js (SIM_COUNTRY_RATES).
-const SIM_KEYPAD = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0', 'back'];
 const SIM_MAX_DIGITS = 9;
 
 function getSimulationState() {
@@ -2418,33 +2417,42 @@ function renderSimulationPage() {
         const active = code === sim.country;
         return `
             <button type="button" onclick="setSimulationCountry('${code}')" aria-pressed="${active}"
-                class="flex flex-col items-center gap-1.5 py-2.5 sm:py-3 rounded-2xl border-2 transition ${active
+                class="flex items-center gap-2 pl-2 pr-3.5 py-2 rounded-full border-2 transition ${active
                     ? 'border-lilac-400 bg-lilac-50'
                     : 'border-slate-200 bg-white hover:border-lilac-300 hover:bg-lilac-50/60'}">
-                <img src="https://flagcdn.com/w40/${info.flag}.png" alt="" loading="lazy" class="w-7 h-7 rounded-full object-cover ring-2 ${active ? 'ring-lilac-300' : 'ring-slate-100'}">
-                <span class="text-[11px] sm:text-xs font-bold ${active ? 'text-lilac-700' : 'text-slate-600'}">${escapeHtml(info.name)}</span>
+                <img src="https://flagcdn.com/w40/${info.flag}.png" alt="" loading="lazy" class="w-6 h-6 rounded-full object-cover ring-2 ${active ? 'ring-lilac-300' : 'ring-slate-100'}">
+                <span class="text-xs font-extrabold ${active ? 'text-lilac-700' : 'text-slate-600'}">${escapeHtml(info.name)}</span>
             </button>`;
     }).join('');
 
     const info = getSimulationCountry();
 
-    const symbolEl = document.getElementById('sim-symbol');
-    if (symbolEl) symbolEl.textContent = info.symbol;
+    const input = document.getElementById('sim-price-input');
+    if (input && document.activeElement !== input) {
+        input.value = sim.priceDigits ? formatSimulationNumber(sim.priceDigits) : '';
+    }
+
+    const symbol = document.getElementById('sim-symbol');
+    if (symbol) symbol.textContent = info.symbol;
 
     const kursEl = document.getElementById('sim-kurs');
-    if (kursEl) kursEl.textContent = `Kurs aktif ${info.symbol}1 = ${formatRupiah(info.kurs)}`;
-
-    const hintEl = document.getElementById('sim-price-hint');
-    if (hintEl) hintEl.textContent = `Masukkan harga dalam ${info.currencyName} (${info.symbol})`;
-
-    const keypad = document.getElementById('sim-keypad');
-    keypad.innerHTML = SIM_KEYPAD.map(key => key === 'back'
-        ? `<button type="button" onclick="simulationBackspace()" aria-label="Hapus angka" class="py-3 rounded-xl bg-white border-2 border-slate-200 hover:border-rose-300 hover:bg-rose-50 active:scale-95 text-lg font-black text-slate-400 transition">⌫</button>`
-        : `<button type="button" onclick="simulationPress('${key}')" class="py-3 rounded-xl bg-white border-2 border-slate-200 hover:border-lilac-300 hover:bg-lilac-50 active:scale-95 text-base sm:text-lg font-extrabold text-slate-800 tabular-nums transition">${key}</button>`
-    ).join('');
+    if (kursEl) kursEl.textContent = `Kurs yang kami pakai: ${info.symbol}1 = ${formatRupiah(info.kurs)}`;
 
     renderSimulationResult();
     if (window.lucide) lucide.createIcons();
+}
+
+// Input harga disimpan sebagai digit saja (tanpa titik), ditampilkan dengan
+// pemisah ribuan gaya Indonesia.
+function simulationTypePrice(raw) {
+    const sim = getSimulationState();
+    const digits = String(raw || '').replace(/\D/g, '').slice(0, SIM_MAX_DIGITS);
+    sim.priceDigits = digits;
+
+    const input = document.getElementById('sim-price-input');
+    if (input) input.value = digits ? formatSimulationNumber(digits) : '';
+
+    renderSimulationResult();
 }
 
 function setSimulationCountry(code) {
@@ -2454,95 +2462,42 @@ function setSimulationCountry(code) {
     renderSimulationPage();
 }
 
-function simulationPress(key) {
-    const sim = getSimulationState();
-    let digits = sim.priceDigits || '';
-    if (key === '000') digits = (digits + '000').replace(/^0+(?=\d)/, '');
-    else digits = (digits + key).replace(/^0+(?=\d)/, '');
-    sim.priceDigits = digits.slice(0, SIM_MAX_DIGITS);
-    renderSimulationPage();
-}
-
-function simulationBackspace() {
-    const sim = getSimulationState();
-    sim.priceDigits = (sim.priceDigits || '').slice(0, -1);
-    renderSimulationPage();
-}
-
 function changeSimulationQty(delta) {
     const sim = getSimulationState();
     sim.qty = Math.min(20, Math.max(1, (Number(sim.qty) || 1) + Number(delta)));
-    renderSimulationPage();
-}
-
-function toggleSimulationHelp() {
-    document.getElementById('sim-help')?.classList.toggle('hidden');
+    renderSimulationResult();
 }
 
 function renderSimulationResult() {
-    const box = document.getElementById('sim-result');
-    if (!box) return;
+    const receipt = document.getElementById('sim-receipt');
+    if (!receipt) return;
 
     const sim = getSimulationState();
     const info = getSimulationCountry();
+    const qty = Math.max(1, Number(sim.qty) || 1);
+    const localPrice = Number(sim.priceDigits) || 0;
+    const unitPrice = Math.round(localPrice * (Number(info.kurs) || 0));
+    const total = unitPrice * qty;
 
-    const priceEl = document.getElementById('sim-price');
-    if (priceEl) priceEl.textContent = formatSimulationNumber(sim.priceDigits);
+    const line = (label, value, strong = false) => `
+        <div class="flex items-baseline justify-between gap-3">
+            <span class="text-slate-400">${label}</span>
+            <span class="text-right ${strong ? 'font-extrabold text-slate-900' : 'font-bold text-slate-700'}">${value}</span>
+        </div>`;
+
+    receipt.innerHTML = [
+        line('Dari', escapeHtml(info.name)),
+        line('Harga satuan', `${info.symbol}${formatSimulationNumber(sim.priceDigits)}`),
+        line('Jadi rupiah', formatRupiah(unitPrice), true),
+        line('Jumlah', `${qty} barang`),
+        line('Kurs', `${info.symbol}1 = ${formatRupiah(info.kurs)}`)
+    ].join('');
+
+    const totalEl = document.getElementById('sim-total');
+    if (totalEl) totalEl.textContent = formatRupiah(total);
 
     const qtyEl = document.getElementById('sim-qty');
-    if (qtyEl) qtyEl.textContent = String(sim.qty);
-
-    const priceLocal = Number(sim.priceDigits) || 0;
-    const qty = Math.max(1, Number(sim.qty) || 1);
-    const itemPrice = Math.round(priceLocal * (Number(info.kurs) || 0));
-    const subtotal = itemPrice * qty;
-    const total = subtotal;
-
-    const row = (label, value, strong = false) => `
-        <div class="flex items-center justify-between gap-3 py-2 border-b border-slate-100 last:border-0">
-            <span class="text-[11px] sm:text-xs font-semibold text-slate-500">${label}</span>
-            <span class="text-xs sm:text-sm font-extrabold ${strong ? 'text-tosca-700' : 'text-slate-800'} text-right">${value}</span>
-        </div>`;
-
-    box.innerHTML = `
-        <div class="relative overflow-hidden bg-gradient-to-br from-lilac-500 via-lilac-600 to-tosca-500 p-5 sm:p-7">
-            <span class="absolute -top-16 -right-16 w-52 h-52 rounded-full bg-white/10" aria-hidden="true"></span>
-            <span class="absolute -bottom-24 -left-10 w-56 h-56 rounded-full bg-white/10" aria-hidden="true"></span>
-            <div class="relative">
-                <img src="https://flagcdn.com/w40/${info.flag}.png" alt="" class="w-9 h-9 rounded-full object-cover ring-2 ring-white/60">
-                <p class="mt-4 text-[11px] sm:text-xs font-bold text-white/80">Estimasi harga per orang</p>
-                <p class="font-display text-4xl sm:text-5xl font-black text-white mt-0.5 drop-shadow-sm">${formatRupiah(total)}</p>
-                <p class="text-[11px] sm:text-xs font-semibold text-white/90 mt-1.5">Untuk ${qty} barang barengan.</p>
-            </div>
-        </div>
-
-        <div class="p-4 sm:p-6 flex flex-col flex-1">
-            ${row('Asal negara', escapeHtml(info.name))}
-            ${row('Barang', qty + ' barang')}
-            ${row('Harga barang', formatRupiah(subtotal))}
-            ${row('Kurs dipakai', info.symbol + '1 = ' + formatRupiah(info.kurs), true)}
-
-            <p class="text-[11px] font-bold text-slate-400 mt-auto pt-4 mb-2">Siap jajan? Chat admin</p>
-            <a href="https://line.me/ti/p/xB6NJvKz2t" target="_blank" rel="noopener noreferrer"
-                class="flex items-center justify-between gap-2 px-4 py-3.5 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-lilac-200 transition">
-                <span class="flex items-center gap-2">
-                    <i data-lucide="message-circle" class="w-4 h-4 shrink-0"></i>
-                    <span>Chat Admin PICIQUW</span>
-                </span>
-                <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0"></i>
-            </a>
-            <button type="button" onclick="openCsChat()"
-                class="w-full mt-2 flex items-center justify-between gap-2 px-4 py-3.5 rounded-2xl bg-white hover:bg-slate-50 border-2 border-slate-200 text-slate-700 text-xs sm:text-sm font-extrabold transition">
-                <span class="flex items-center gap-2">
-                    <i data-lucide="sparkles" class="w-4 h-4 shrink-0 text-tosca-600"></i>
-                    <span>Tanya PICIQUW (asisten)</span>
-                </span>
-                <i data-lucide="arrow-up-right" class="w-4 h-4 shrink-0 opacity-50"></i>
-            </button>
-            <p class="text-[10px] sm:text-[11px] font-semibold text-slate-400 mt-3 leading-relaxed">Perkiraan internal, bukan tagihan resmi. Harga final dihitung admin saat packing.</p>
-        </div>`;
-
-    if (window.lucide) lucide.createIcons();
+    if (qtyEl) qtyEl.textContent = String(qty);
 }
 
 // ==================== DASHBOARD ADMIN ====================
