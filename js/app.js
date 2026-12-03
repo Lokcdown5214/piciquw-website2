@@ -117,7 +117,22 @@ async function resolveAdmin(user) {
 // Satu sesi Supabase dipakai untuk dua peran: admin (state.user) dan customer (state.customer).
 // Admin tidak sekaligus jadi customer, supaya panel admin dan keranjang tidak bercampur.
 async function applyAuthSession(user) {
-    state.user = await resolveAdmin(user);
+    const adminUser = await resolveAdmin(user);
+
+    // Admin yang sudah memasang 2FA belum dianggap masuk sebelum kode 6 digit
+    // dari authenticator diverifikasi (level sesi harus naik ke aal2).
+    if (adminUser && await adminSessionNeedsMfa()) {
+        pendingAdminUser = adminUser;
+        state.user = null;
+        state.customer = null;
+        state.myInvoices = [];
+        renderAccountUI();
+        openAdminMfaChallenge();
+        return;
+    }
+
+    pendingAdminUser = null;
+    state.user = adminUser;
     state.customer = (user && !state.user)
         ? {
             id: user.id,
@@ -128,6 +143,8 @@ async function applyAuthSession(user) {
 
     if (!state.customer) state.myInvoices = [];
     renderAccountUI();
+
+    if (state.user) refreshAdminMfaStatus();
 }
 
 // Semua pesanan marketplace milik customer yang sedang login (RLS membatasi ke barisnya sendiri).
@@ -1795,8 +1812,233 @@ function renderHomeAdminSummary() {
     document.getElementById('stat-total-batches').textContent = state.batches.length;
 }
 
+// ==================== 2FA (AUTHENTICATOR) UNTUK ADMIN ====================
+// Supabase Auth mendukung TOTP. Kalau admin sudah punya faktor terverifikasi,
+// password saja tidak cukup: panel admin baru terbuka setelah kode 6 digit
+// diverifikasi (level sesi naik dari aal1 ke aal2).
+let adminMfaFactorId = '';
+let adminMfaEnabled = false;
+let adminMfaMode = 'challenge';   // 'challenge' saat login, 'enroll' saat memasang
+let pendingAdminUser = null;
+
+async function adminSessionNeedsMfa() {
+    if (!sb) return false;
+    try {
+        const { data, error } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (error || !data) return false;
+        return data.nextLevel === 'aal2' && data.currentLevel !== 'aal2';
+    } catch (err) {
+        return false;
+    }
+}
+
+async function getVerifiedTotpFactorId() {
+    if (!sb) return '';
+    try {
+        const { data } = await sb.auth.mfa.listFactors();
+        const verified = (data?.totp || []).find(factor => factor.status === 'verified');
+        return verified?.id || '';
+    } catch (err) {
+        return '';
+    }
+}
+
+// Tampilan kartu "Keamanan Admin" memakai nilai yang sudah tersimpan, jadi
+// tidak memanggil jaringan setiap kali halaman dirender ulang.
+function paintAdminMfaCard() {
+    const badge = document.getElementById('admin-2fa-badge');
+    if (!badge) return;
+
+    const status = document.getElementById('admin-2fa-status');
+    const enableBtn = document.getElementById('admin-2fa-enable');
+    const disableBtn = document.getElementById('admin-2fa-disable');
+
+    badge.textContent = adminMfaEnabled ? 'Aktif' : 'Belum aktif';
+    badge.className = adminMfaEnabled
+        ? 'px-3 py-1 rounded-full bg-tosca-100 text-tosca-700 border border-tosca-200 text-[11px] font-extrabold shrink-0'
+        : 'px-3 py-1 rounded-full bg-amber-100 text-amber-700 border border-amber-200 text-[11px] font-extrabold shrink-0';
+
+    if (status) {
+        status.textContent = adminMfaEnabled
+            ? 'Setiap login Admin Mode akan meminta kode 6 digit dari aplikasi authenticator.'
+            : 'Aktifkan supaya orang yang tahu password admin tetap tidak bisa masuk tanpa kode dari HP-mu.';
+    }
+    if (enableBtn) enableBtn.classList.toggle('hidden', adminMfaEnabled);
+    if (disableBtn) disableBtn.classList.toggle('hidden', !adminMfaEnabled);
+}
+
+async function refreshAdminMfaStatus() {
+    if (!document.getElementById('admin-2fa-badge')) return;
+
+    if (!sb || !state.user) {
+        adminMfaEnabled = false;
+        adminMfaFactorId = '';
+        paintAdminMfaCard();
+        return;
+    }
+
+    const factorId = await getVerifiedTotpFactorId();
+    adminMfaFactorId = factorId;
+    adminMfaEnabled = Boolean(factorId);
+    paintAdminMfaCard();
+}
+
+function showAdminMfaError(message) {
+    const box = document.getElementById('admin-mfa-error');
+    if (!box) return;
+    box.textContent = message;
+    box.classList.remove('hidden');
+}
+
+function openAdminMfaChallenge() {
+    if (!document.getElementById('admin-mfa-modal')) return;
+
+    adminMfaMode = 'challenge';
+    document.getElementById('admin-mfa-title').textContent = 'Verifikasi 2 Langkah';
+    document.getElementById('admin-mfa-subtitle').textContent = 'Masukkan kode 6 digit dari aplikasi authenticator.';
+    document.getElementById('admin-mfa-enroll-box').classList.add('hidden');
+    document.getElementById('admin-mfa-submit').textContent = 'Verifikasi';
+    document.getElementById('admin-mfa-code').value = '';
+    document.getElementById('admin-mfa-error').classList.add('hidden');
+    openModal('admin-mfa-modal');
+    setTimeout(() => document.getElementById('admin-mfa-code')?.focus(), 120);
+}
+
+async function startAdminMfaEnroll() {
+    if (!sb || !state.user) return;
+
+    const btn = document.getElementById('admin-2fa-enable');
+    if (btn) { btn.disabled = true; btn.textContent = 'Menyiapkan...'; }
+
+    try {
+        // Bersihkan faktor yang belum pernah diverifikasi supaya tidak menumpuk.
+        const { data: list } = await sb.auth.mfa.listFactors();
+        const unverified = (list?.all || []).filter(factor => factor.status === 'unverified');
+        for (const factor of unverified) {
+            await sb.auth.mfa.unenroll({ factorId: factor.id });
+        }
+
+        const { data, error } = await sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: 'PICIQUW Admin' });
+        if (error) throw error;
+
+        adminMfaFactorId = data.id;
+        adminMfaMode = 'enroll';
+        document.getElementById('admin-mfa-title').textContent = 'Aktifkan 2FA';
+        document.getElementById('admin-mfa-subtitle').textContent = 'Scan QR, lalu masukkan kode 6 digit dari authenticator.';
+        document.getElementById('admin-mfa-qr').src = data.totp.qr_code;
+        document.getElementById('admin-mfa-secret').textContent = data.totp.secret;
+        document.getElementById('admin-mfa-enroll-box').classList.remove('hidden');
+        document.getElementById('admin-mfa-submit').textContent = 'Aktifkan 2FA';
+        document.getElementById('admin-mfa-code').value = '';
+        document.getElementById('admin-mfa-error').classList.add('hidden');
+        openModal('admin-mfa-modal');
+        setTimeout(() => document.getElementById('admin-mfa-code')?.focus(), 120);
+    } catch (err) {
+        console.error('Gagal menyiapkan 2FA:', err);
+        showToast('Gagal menyiapkan 2FA: ' + (err?.message || 'coba lagi'), 'error');
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Aktifkan 2FA'; }
+    }
+}
+
+async function submitAdminMfa(event) {
+    if (event) event.preventDefault();
+    if (!sb) return;
+
+    const codeInput = document.getElementById('admin-mfa-code');
+    const btn = document.getElementById('admin-mfa-submit');
+    const code = (codeInput?.value || '').replace(/\D/g, '').slice(0, 6);
+
+    document.getElementById('admin-mfa-error').classList.add('hidden');
+
+    if (code.length !== 6) {
+        showAdminMfaError('Kode harus 6 digit.');
+        return;
+    }
+
+    if (btn) { btn.disabled = true; btn.textContent = 'Memeriksa...'; }
+
+    try {
+        const factorId = adminMfaMode === 'enroll' ? adminMfaFactorId : await getVerifiedTotpFactorId();
+        if (!factorId) throw new Error('2FA belum terpasang di akun ini.');
+
+        const { data: challenge, error: challengeError } = await sb.auth.mfa.challenge({ factorId });
+        if (challengeError) throw challengeError;
+
+        const { error: verifyError } = await sb.auth.mfa.verify({ factorId, challengeId: challenge.id, code });
+        if (verifyError) throw verifyError;
+
+        closeModal('admin-mfa-modal');
+
+        if (adminMfaMode === 'enroll') {
+            await refreshAdminMfaStatus();
+            showToast('2FA aktif. Login admin berikutnya minta kode authenticator.');
+            return;
+        }
+
+        // Verifikasi saat login: baru sekarang panel admin boleh terbuka.
+        const { data: userData } = await sb.auth.getUser();
+        state.user = pendingAdminUser || userData?.user || null;
+        state.customer = null;
+        pendingAdminUser = null;
+        await fetchAllData();
+        renderAll();
+        await refreshAdminMfaStatus();
+        showToast('Verifikasi berhasil. Selamat datang di Admin Mode.');
+        switchPage('dashboard');
+    } catch (err) {
+        showAdminMfaError(/invalid|expired/i.test(String(err?.message || ''))
+            ? 'Kode salah atau sudah kedaluwarsa. Coba kode terbaru dari authenticator.'
+            : (err?.message || 'Verifikasi gagal. Coba lagi.'));
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = adminMfaMode === 'enroll' ? 'Aktifkan 2FA' : 'Verifikasi';
+        }
+    }
+}
+
+async function cancelAdminMfa() {
+    closeModal('admin-mfa-modal');
+
+    if (adminMfaMode === 'enroll') {
+        // Faktor yang belum terverifikasi tidak perlu disimpan.
+        if (adminMfaFactorId && sb) {
+            try { await sb.auth.mfa.unenroll({ factorId: adminMfaFactorId }); } catch (err) { /* abaikan */ }
+        }
+        adminMfaFactorId = '';
+        await refreshAdminMfaStatus();
+        return;
+    }
+
+    // Mode verifikasi login: sesi parsial diputus supaya tidak setengah masuk.
+    if (pendingAdminUser && sb) {
+        pendingAdminUser = null;
+        try { await sb.auth.signOut(); } catch (err) { /* abaikan */ }
+        showToast('Verifikasi dibatalkan. Kamu belum masuk sebagai admin.', 'error');
+    }
+}
+
+async function disableAdminMfa() {
+    if (!sb || !state.user) return;
+    const factorId = adminMfaFactorId || await getVerifiedTotpFactorId();
+    if (!factorId) return;
+
+    if (!window.confirm('Matikan 2FA? Panel admin hanya akan dilindungi password.')) return;
+
+    try {
+        const { error } = await sb.auth.mfa.unenroll({ factorId });
+        if (error) throw error;
+        showToast('2FA dimatikan.');
+    } catch (err) {
+        showToast('Gagal mematikan 2FA: ' + (err?.message || 'coba lagi'), 'error');
+    }
+    await refreshAdminMfaStatus();
+}
+
 function renderAdminControls() {
     const isAdmin = Boolean(state.user);
+    paintAdminMfaCard();
     document.getElementById('admin-banner').classList.toggle('hidden', !isAdmin);
     document.getElementById('admin-controls').classList.toggle('hidden', !isAdmin);
     document.getElementById('admin-billing-panel').classList.toggle('hidden', !isAdmin);
@@ -4275,6 +4517,11 @@ async function handleAdminLogin(e) {
                 ? 'Password benar, tapi tabel admins tidak bisa dibaca (aturan RLS). Jalankan ulang supabase/setup.sql supaya policy admin terpasang.'
                 : 'Password benar, tapi email ini belum terdaftar di tabel admins.';
         errBox.classList.remove('hidden');
+    } else if (await adminSessionNeedsMfa()) {
+        // Password benar, tapi akun ini memakai 2FA: panel belum terbuka.
+        pendingAdminUser = adminUser;
+        closeModal('login-modal');
+        openAdminMfaChallenge();
     } else {
         closeModal('login-modal');
         await fetchAllData();
