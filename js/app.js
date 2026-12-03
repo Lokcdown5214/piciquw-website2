@@ -1351,7 +1351,11 @@ function calculateInvoicePenalty(inv) {
 }
 
 // Page Switching
-function setActiveNavPill(navKey) {
+function setActiveNavPill(page) {
+    // Batch Tracker, Cek Tagihan, dan Simulasi tidak punya menu sendiri lagi:
+    // halaman itu dibuka dari Layanan, jadi pil "Layanan" yang disorot.
+    const subPages = ['tracker', 'billing', 'simulasi'];
+    const navKey = subPages.includes(page) ? 'layanan' : page;
     document.querySelectorAll('.nav-pill').forEach(btn => {
         const isActive = btn.dataset.nav === navKey;
         btn.className = isActive
