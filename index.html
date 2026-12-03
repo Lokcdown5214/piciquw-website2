@@ -44,7 +44,7 @@
     <script src="js/config.js?v=10"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=18">
+    <link rel="stylesheet" href="css/tailwind.css?v=19">
     <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -306,36 +306,6 @@
                 </p>
             </div>
 
-            <!-- Lacak paket: ketik kode tagihan, langsung dibawa ke Batch Tracker -->
-            <div class="clean-card rounded-3xl p-5 sm:p-7 space-y-3.5">
-                <div class="flex items-start gap-3">
-                    <span class="w-11 h-11 rounded-2xl bg-gradient-to-br from-lilac-100 to-tosca-100 text-lilac-600 flex items-center justify-center shrink-0">
-                        <i data-lucide="package-search" class="w-5 h-5"></i>
-                    </span>
-                    <div class="min-w-0">
-                        <h2 class="font-display font-black text-lg sm:text-xl text-slate-800">Lacak Paket</h2>
-                        <p class="text-xs sm:text-sm text-slate-500 font-medium mt-0.5 leading-relaxed">
-                            Masukkan kode tagihanmu — kami arahkan langsung ke Batch Tracker yang sesuai.
-                        </p>
-                    </div>
-                </div>
-                <form onsubmit="handleHomeTrackSearch(event)" class="flex flex-col sm:flex-row gap-2">
-                    <input
-                        type="text"
-                        id="home-track-code"
-                        maxlength="30"
-                        autocomplete="off"
-                        placeholder="Contoh: PCQ-7K4M-X9QA"
-                        aria-label="Kode tagihan untuk lacak paket"
-                        class="flex-1 px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-400 outline-none text-sm font-bold tracking-wide text-slate-800"
-                    >
-                    <button type="submit" id="home-track-btn" class="px-5 py-3 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white text-sm font-extrabold shadow-md shadow-lilac-200 transition flex items-center justify-center gap-1.5 shrink-0">
-                        <i data-lucide="search" class="w-4 h-4"></i>
-                        <span>Lacak</span>
-                    </button>
-                </form>
-                <p class="text-[11px] text-slate-400 font-semibold">Belum punya kode tagihan? Cari lewat menu <strong>Cek Tagihan</strong> pakai nama + kontak saat memesan.</p>
-            </div>
 
             <!-- Admin Quick Overview Card (Only visible when Admin is logged in) -->
             <div id="home-admin-summary" class="hidden clean-card rounded-3xl p-5 sm:p-6 border-2 border-dashed border-lilac-400 bg-gradient-to-r from-lilac-50/80 to-tosca-50/80">
@@ -3194,6 +3164,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=53" defer></script>
+    <script src="js/app.js?v=54" defer></script>
 </body>
 </html>

@@ -7,6 +7,7 @@ let state = {
     qnaCategories: [],
     qnaItems: [],
     user: null,                 // admin yang sedang login (null = bukan admin)
+    adminLookupError: '',       // pesan galat saat membaca tabel admins (untuk pesan login)
     customer: null,             // akun customer yang sedang login
     myInvoices: [],             // tagihan milik customer yang login
     authMode: 'login',          // 'login' | 'register' di modal akun customer
@@ -92,7 +93,13 @@ async function resolveAdmin(user) {
     if (!sb) return null;
 
     const { data, error } = await sb.from('admins').select('email').order('created_at', { ascending: true });
-    if (error) console.warn('Gagal memeriksa daftar admin:', error.message);
+    if (error) {
+        console.warn('Gagal memeriksa daftar admin:', error.message);
+        // Disimpan supaya login bisa menjelaskan penyebabnya (tabel belum ada, RLS, dsb).
+        state.adminLookupError = error.message || 'tabel admins tidak bisa dibaca';
+    } else {
+        state.adminLookupError = '';
+    }
 
     state.adminEmails = (data || []).map(row => (row.email || '').toLowerCase());
     return isAuthorizedAdmin(user) ? user : null;
@@ -2269,67 +2276,6 @@ function setStatusFilter(status) {
     state.statusFilter = status;
     updateFilterPillsUI();
     renderBatches();
-}
-
-// ==================== LACAK PAKET DARI BERANDA ====================
-// Kode tagihan dicek ke server, lalu Batch Tracker dibuka otomatis pada negara
-// batch pesanan itu kalau nama batchnya menyebut KR / CH / JP / THAI.
-function guessCountryFromBatchInfo(text) {
-    const upper = String(text || '').toUpperCase();
-    const codes = COUNTRIES.map(c => c.code).sort((a, b) => b.length - a.length);
-    return codes.find(code => new RegExp(`(^|[^A-Z])${code}([^A-Z]|$)`).test(upper)) || '';
-}
-
-async function handleHomeTrackSearch(event) {
-    if (event) event.preventDefault();
-
-    const input = document.getElementById('home-track-code');
-    const btn = document.getElementById('home-track-btn');
-    const code = (input?.value || '').trim().toUpperCase();
-
-    if (!code) {
-        showToast('Masukkan kode tagihan dulu ya.', 'error');
-        return;
-    }
-    if (!sb) {
-        showToast('Belum tersambung ke server. Coba lagi sebentar.', 'error');
-        return;
-    }
-
-    const originalBtn = btn ? btn.innerHTML : '';
-    if (btn) { btn.disabled = true; btn.textContent = 'Mencari...'; }
-
-    try {
-        const { data, error } = await sb.rpc('get_customer_invoice', { p_code: code });
-        const invoice = Array.isArray(data) ? data[0] : data;
-
-        if (error && /terlalu banyak/i.test(error.message || '')) {
-            showToast('Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi ya.', 'error');
-            return;
-        }
-        if (error || !invoice) {
-            showToast('Kode tagihan tidak ditemukan. Cek lagi ya.', 'error');
-            return;
-        }
-
-        const country = guessCountryFromBatchInfo(invoice.batch_info);
-        switchPage('tracker');
-        if (country) selectCountry(country);
-
-        if (invoice.batch_info) showToast(`Kode ${code} — ${invoice.batch_info}`);
-        else showToast('Kode ditemukan. Pilih negara batch pesananmu di bawah ya.');
-
-        if (input) input.value = '';
-    } catch (err) {
-        console.error('Lacak paket error:', err);
-        showToast('Gagal melacak paket. Coba lagi ya.', 'error');
-    } finally {
-        if (btn) {
-            btn.disabled = false;
-            btn.innerHTML = originalBtn;
-            lucide.createIcons();
-        }
-    }
 }
 
 // ==================== KALKULATOR ESTIMASI ONGKIR ====================
@@ -4546,13 +4492,21 @@ async function handleAdminLogin(e) {
     // Cek keanggotaan admin langsung dari database (tabel admins).
     const adminUser = (!error && data?.user) ? await resolveAdmin(data.user) : null;
 
-    if (error || !adminUser) {
-        if (data?.user && !adminUser) {
-            await sb.auth.signOut();
-        }
-        errBox.textContent = (!error || error.message === 'Invalid login credentials')
+    if (error) {
+        errBox.textContent = error.message === 'Invalid login credentials'
             ? 'Email atau password salah!'
             : `Gagal login: ${error.message}`;
+        errBox.classList.remove('hidden');
+    } else if (!adminUser) {
+        // Password benar, tapi akun tidak lolos pemeriksaan admin. Penyebabnya
+        // dibedakan supaya pemilik situs tidak bingung saat database belum siap.
+        await sb.auth.signOut();
+        const lookup = state.adminLookupError || '';
+        errBox.textContent = /could not find the table|does not exist|schema cache/i.test(lookup)
+            ? 'Password benar, tapi tabel admins belum ada. Jalankan supabase/setup.sql dulu, lalu daftarkan email admin di tabel admins.'
+            : /permission denied|row-level security/i.test(lookup)
+                ? 'Password benar, tapi tabel admins tidak bisa dibaca (aturan RLS). Jalankan ulang supabase/setup.sql supaya policy admin terpasang.'
+                : 'Password benar, tapi email ini belum terdaftar di tabel admins.';
         errBox.classList.remove('hidden');
     } else if (await adminSessionNeedsMfa()) {
         // Password benar, tapi akun ini memakai 2FA: panel belum terbuka.
