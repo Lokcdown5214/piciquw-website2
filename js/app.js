@@ -2488,7 +2488,7 @@ function renderSimulationResult() {
     receipt.innerHTML = [
         line('Dari', escapeHtml(info.name)),
         line('Harga satuan', `${info.symbol}${formatSimulationNumber(sim.priceDigits)}`),
-        line('Jadi rupiah', formatRupiah(unitPrice), true),
+        line('Setara dalam Rupiah', formatRupiah(unitPrice), true),
         line('Jumlah', `${qty} barang`),
         line('Kurs', `${info.symbol}1 = ${formatRupiah(info.kurs)}`)
     ].join('');
