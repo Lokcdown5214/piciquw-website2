@@ -92,16 +92,25 @@ async function resolveAdmin(user) {
     if (!user || !user.email) return null;
     if (!sb) return null;
 
+    const email = String(user.email).toLowerCase();
+
+    // Email owner dari js/config.js selalu dianggap admin, termasuk saat tabel
+    // `admins` belum ada. Jadi pemilik tetap bisa masuk sebelum setup.sql jalan.
+    const ownerEmail = String(typeof OWNER_EMAIL === 'string' ? OWNER_EMAIL : '').trim().toLowerCase();
+
     const { data, error } = await sb.from('admins').select('email').order('created_at', { ascending: true });
     if (error) {
         console.warn('Gagal memeriksa daftar admin:', error.message);
         // Disimpan supaya login bisa menjelaskan penyebabnya (tabel belum ada, RLS, dsb).
         state.adminLookupError = error.message || 'tabel admins tidak bisa dibaca';
-    } else {
-        state.adminLookupError = '';
+        state.adminEmails = ownerEmail ? [ownerEmail] : [];
+        return ownerEmail && email === ownerEmail ? user : null;
     }
 
+    state.adminLookupError = '';
     state.adminEmails = (data || []).map(row => (row.email || '').toLowerCase());
+    if (ownerEmail && !state.adminEmails.includes(ownerEmail)) state.adminEmails.push(ownerEmail);
+
     return isAuthorizedAdmin(user) ? user : null;
 }
 
@@ -4261,7 +4270,7 @@ async function handleAdminLogin(e) {
         await sb.auth.signOut();
         const lookup = state.adminLookupError || '';
         errBox.textContent = /could not find the table|does not exist|schema cache/i.test(lookup)
-            ? 'Password benar, tapi tabel admins belum ada. Jalankan supabase/setup.sql dulu, lalu daftarkan email admin di tabel admins.'
+            ? 'Password benar, tapi email ini bukan admin situs. Masuk pakai email owner (lihat OWNER_EMAIL di js/config.js), atau jalankan supabase/setup.sql lalu daftarkan emailmu di tabel admins.'
             : /permission denied|row-level security/i.test(lookup)
                 ? 'Password benar, tapi tabel admins tidak bisa dibaca (aturan RLS). Jalankan ulang supabase/setup.sql supaya policy admin terpasang.'
                 : 'Password benar, tapi email ini belum terdaftar di tabel admins.';
