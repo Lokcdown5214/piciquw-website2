@@ -44,7 +44,7 @@
     <script src="js/config.js?v=10"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=19">
+    <link rel="stylesheet" href="css/tailwind.css?v=20">
     <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -1418,26 +1418,6 @@
                     <textarea id="new-policy-answer" rows="2" maxlength="800" placeholder="Jawaban / isi kebijakan" class="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-slate-200 focus:border-lilac-500 outline-none text-xs text-slate-700 leading-relaxed"></textarea>
                     <button type="button" onclick="addPolicyItem()" class="justify-self-start px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold transition flex items-center gap-1.5">
                         <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Kebijakan
-                    </button>
-                </div>
-            </div>
-
-            <!-- Keamanan admin: 2FA authenticator (TOTP) -->
-            <div class="clean-card rounded-3xl p-4 sm:p-5 space-y-3">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                        <h2 class="font-display font-black text-base text-slate-800">Keamanan Admin (2FA)</h2>
-                        <p class="text-[11px] text-slate-400 font-medium mt-0.5">Minta kode dari aplikasi authenticator setiap kali masuk ke Admin Mode.</p>
-                    </div>
-                    <span id="admin-2fa-badge" class="px-3 py-1 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[11px] font-extrabold shrink-0">Memeriksa...</span>
-                </div>
-                <p id="admin-2fa-status" class="text-[11px] text-slate-500 font-semibold leading-relaxed"></p>
-                <div class="flex flex-wrap items-center gap-2">
-                    <button type="button" id="admin-2fa-enable" onclick="startAdminMfaEnroll()" class="px-3.5 py-2.5 rounded-2xl bg-lilac-600 hover:bg-lilac-700 text-white text-xs font-extrabold flex items-center gap-1.5 transition">
-                        <i data-lucide="shield-check" class="w-4 h-4"></i> Aktifkan 2FA
-                    </button>
-                    <button type="button" id="admin-2fa-disable" onclick="disableAdminMfa()" class="hidden px-3.5 py-2.5 rounded-2xl bg-white border-2 border-rose-200 hover:bg-rose-50 text-rose-600 text-xs font-extrabold flex items-center gap-1.5 transition">
-                        <i data-lucide="shield-off" class="w-4 h-4"></i> Matikan 2FA
                     </button>
                 </div>
             </div>
@@ -3104,46 +3084,6 @@
         </div>
     </div>
 
-    <!-- 2FA Admin (authenticator) -->
-    <div id="admin-mfa-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 sm:p-5 bg-slate-900/45 backdrop-blur-sm">
-        <div class="bg-white rounded-3xl max-w-sm w-full p-6 sm:p-7 shadow-2xl border-2 border-lilac-200 max-h-[92vh] overflow-y-auto">
-            <div class="flex items-center justify-between gap-3 mb-4">
-                <div class="flex items-center gap-3 min-w-0">
-                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-lilac-100 to-tosca-100 flex items-center justify-center text-lilac-600 shrink-0">
-                        <i data-lucide="shield-check" class="w-5 h-5"></i>
-                    </div>
-                    <div class="min-w-0">
-                        <h3 id="admin-mfa-title" class="font-display font-extrabold text-lg text-slate-800">Verifikasi 2 Langkah</h3>
-                        <p id="admin-mfa-subtitle" class="text-xs text-slate-400 font-medium">Masukkan kode 6 digit dari aplikasi authenticator.</p>
-                    </div>
-                </div>
-                <button type="button" onclick="cancelAdminMfa()" class="p-2 rounded-xl hover:bg-slate-100 text-slate-400 transition shrink-0" aria-label="Tutup">
-                    <i data-lucide="x" class="w-5 h-5"></i>
-                </button>
-            </div>
-
-            <div id="admin-mfa-enroll-box" class="hidden space-y-3 mb-3">
-                <p class="text-xs text-slate-500 leading-relaxed">Scan QR ini dengan Google Authenticator / Authy, lalu masukkan kode 6 digit yang muncul.</p>
-                <div class="flex justify-center bg-white border-2 border-slate-200 rounded-2xl p-3">
-                    <img id="admin-mfa-qr" alt="QR code authenticator" class="w-44 h-44 object-contain">
-                </div>
-                <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-center">
-                    <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Atau masukkan manual</p>
-                    <p id="admin-mfa-secret" class="text-xs font-extrabold text-slate-700 break-all"></p>
-                </div>
-            </div>
-
-            <form id="admin-mfa-form" onsubmit="submitAdminMfa(event)" class="space-y-3">
-                <div>
-                    <label for="admin-mfa-code" class="block text-xs font-bold text-slate-600 mb-1.5">Kode 6 digit</label>
-                    <input id="admin-mfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" style="letter-spacing: 0.3em" class="w-full px-4 py-3 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-lilac-500 outline-none text-center text-lg font-black text-slate-800">
-                </div>
-                <div id="admin-mfa-error" class="hidden text-xs text-rose-600 font-bold text-center bg-rose-50 py-2.5 px-3 rounded-xl border border-rose-200"></div>
-                <button type="submit" id="admin-mfa-submit" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-lilac-500 to-tosca-500 hover:from-lilac-600 hover:to-tosca-600 text-white font-extrabold text-sm shadow-lg shadow-lilac-200 transition">Verifikasi</button>
-            </form>
-        </div>
-    </div>
-
     <!-- Area khusus cetak nota/label paket (tidak terlihat di layar) -->
     <div id="print-area" class="hidden"></div>
 
@@ -3164,6 +3104,6 @@
     <!-- Naikkan ?v= di bawah setiap kali js/content.js atau js/app.js diubah,
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
-    <script src="js/app.js?v=54" defer></script>
+    <script src="js/app.js?v=55" defer></script>
 </body>
 </html>
