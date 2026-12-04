@@ -614,6 +614,12 @@ function renderAccountUI() {
     const nav = document.getElementById('nav-account');
     if (label) label.textContent = state.customer ? 'Pesanan Saya' : 'Masuk';
     if (nav) nav.classList.toggle('hidden', Boolean(state.user));
+
+    // Tombol akun di header HP, menggantikan menu "Masuk" di navigasi bawah.
+    const headerLabel = document.getElementById('header-account-label');
+    const headerBtn = document.getElementById('header-account');
+    if (headerLabel) headerLabel.textContent = state.customer ? 'Pesanan' : 'Masuk';
+    if (headerBtn) headerBtn.classList.toggle('hidden', Boolean(state.user));
 }
 
 // og:image / og:url / canonical harus absolut supaya preview link di WhatsApp,
@@ -7829,12 +7835,6 @@ function syncBottomNav() {
 
     const dashboard = document.getElementById('bottom-nav-dashboard');
     if (dashboard) dashboard.classList.toggle('hidden', !state.user);
-
-    const account = document.getElementById('bottom-nav-account');
-    if (account) account.classList.toggle('hidden', Boolean(state.user));
-
-    const accountLabel = document.getElementById('bottom-nav-account-label');
-    if (accountLabel) accountLabel.textContent = state.customer ? 'Pesanan' : 'Masuk';
 
     // Jumlah kolom mengikuti tombol yang benar-benar tampil.
     const visible = [...grid.querySelectorAll('[data-bottom-nav]')].filter(item => !item.classList.contains('hidden'));

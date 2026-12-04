@@ -44,7 +44,7 @@
     <script src="js/config.js?v=17"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=33">
+    <link rel="stylesheet" href="css/tailwind.css?v=34">
     <link rel="stylesheet" href="css/style.css?v=12">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
@@ -213,6 +213,8 @@
     <!-- Top Navigation Bar -->
     <header class="relative z-20 pt-4 sm:pt-5 px-4 sm:px-8">
         <div class="relative max-w-7xl mx-auto bg-white/95 backdrop-blur-md border-2 border-lilac-100 rounded-3xl sm:rounded-full p-3 sm:px-7 sm:py-3 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
+            <!-- Logo + tombol akun khusus HP (menu "Masuk" dulu di navigasi bawah) -->
+            <div class="relative w-full sm:w-auto flex items-center justify-center">
             <button onclick="switchPage('home')" class="flex items-center justify-center sm:justify-start gap-2.5 group">
                 <span class="relative w-10 h-10 sm:w-11 sm:h-11 rounded-full overflow-hidden border-2 border-lilac-200 bg-gradient-to-br from-lilac-200 to-tosca-200 text-lilac-700 flex items-center justify-center font-display font-black text-sm sm:text-base shadow-sm group-hover:scale-105 transition shrink-0">
                     <img
@@ -231,6 +233,12 @@
                     PICIQUW
                 </span>
             </button>
+
+            <button type="button" id="header-account" onclick="handleAccountClick()" aria-label="Masuk atau lihat pesanan" class="sm:hidden absolute right-0 top-1/2 -translate-y-1/2 flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-lilac-50 text-lilac-700 border border-lilac-100 text-[11px] font-extrabold active:scale-95 transition">
+                <i data-lucide="user-round" class="w-4 h-4"></i>
+                <span id="header-account-label" class="max-[359px]:hidden">Masuk</span>
+            </button>
+            </div>
 
             <nav id="main-nav" aria-label="Menu Utama" class="hidden sm:flex items-center gap-2 w-auto">
                 <button onclick="switchPage('home')" data-nav="home" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-extrabold transition flex items-center gap-1 sm:gap-1.5 bg-lilac-500 text-white shadow-sm">
@@ -2036,7 +2044,7 @@
     <!-- Navigasi bawah: tampil hanya di HP. Menu di header disembunyikan di layar kecil,
          jumlah & tombol aktifnya disinkronkan di js/app.js (syncBottomNav). -->
     <nav id="bottom-nav" aria-label="Navigasi bawah" class="bottom-nav sm:hidden">
-        <div class="bottom-nav-grid" id="bottom-nav-grid" style="grid-template-columns:repeat(5,minmax(0,1fr))">
+        <div class="bottom-nav-grid" id="bottom-nav-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
             <button type="button" data-bottom-nav="home" onclick="switchPage('home')" class="bottom-nav-item is-active">
                 <i data-lucide="home" class="w-5 h-5"></i>
                 <span>Beranda</span>
@@ -2056,10 +2064,6 @@
             <button type="button" data-bottom-nav="help" onclick="switchPage('help')" class="bottom-nav-item">
                 <i data-lucide="help-circle" class="w-5 h-5"></i>
                 <span>QnA</span>
-            </button>
-            <button type="button" data-bottom-nav="account" id="bottom-nav-account" onclick="handleAccountClick()" class="bottom-nav-item">
-                <i data-lucide="user-round" class="w-5 h-5"></i>
-                <span id="bottom-nav-account-label">Masuk</span>
             </button>
         </div>
     </nav>
@@ -3552,6 +3556,6 @@
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
     <script src="js/vendor/qrcode.bundle.js?v=1" defer></script>
-    <script src="js/app.js?v=77" defer></script>
+    <script src="js/app.js?v=78" defer></script>
 </body>
 </html>
