@@ -303,8 +303,8 @@ const CS_KNOWLEDGE = [
         title: 'Akun & pesanan',
         desc: 'Masuk, riwayat pesanan',
         icon: 'user-round',
-        keywords: ['akun', 'masuk', 'login', 'daftar', 'riwayat', 'history', 'google', 'password', 'sandi', 'lupa password'],
-        answer: 'Klik <strong>Masuk</strong> di menu untuk daftar/masuk (bisa juga dengan Google). Setelah masuk, tombolnya berubah jadi <strong>Pesanan Saya</strong> dan semua tagihanmu terkumpul di sana.<br><br>Tidak mau pakai akun? Cek tagihan tetap bisa lewat menu <strong>Cek Tagihan</strong> dengan nama + kontak saat memesan.'
+        keywords: ['akun', 'masuk', 'login', 'daftar', 'riwayat', 'history', 'line', 'password', 'sandi', 'lupa password'],
+        answer: 'Klik <strong>Masuk</strong> di menu untuk daftar/masuk (bisa juga dengan LINE). Setelah masuk, tombolnya berubah jadi <strong>Pesanan Saya</strong> dan semua tagihanmu terkumpul di sana.<br><br>Tidak mau pakai akun? Cek tagihan tetap bisa lewat menu <strong>Cek Tagihan</strong> dengan nama + kontak saat memesan.'
     },
     {
         id: 'admin',
@@ -8653,29 +8653,6 @@ function syncWishlistButton() {
         : 'px-4 py-2.5 rounded-2xl bg-white border-2 border-rose-200 hover:bg-rose-50 text-rose-600 text-xs font-extrabold flex items-center gap-1.5 transition shrink-0';
     btn.innerHTML = '<i data-lucide="heart" class="w-4 h-4"></i> Disimpan (' + count + ')';
     if (window.lucide) lucide.createIcons();
-}
-
-// ==================== LOGIN GOOGLE ====================
-async function loginWithGoogle() {
-    if (!sb) return;
-
-    const errorBox = document.getElementById('customer-auth-error');
-    try {
-        const { error } = await sb.auth.signInWithOAuth({
-            provider: 'google',
-            options: { redirectTo: window.location.origin + window.location.pathname }
-        });
-        if (error) throw error;
-    } catch (err) {
-        const message = String(err?.message || err);
-        if (errorBox) {
-            errorBox.textContent = message.toLowerCase().includes('provider')
-                ? 'Login Google belum diaktifkan admin (Supabase > Authentication > Providers > Google).'
-                : 'Gagal membuka login Google: ' + message;
-            errorBox.classList.remove('hidden');
-        }
-        showToast('Login Google belum tersedia.', 'error');
-    }
 }
 
 // ==================== LOGIN LINE ====================
