@@ -46,6 +46,7 @@ let state = {
     voucher: { code: '', discount: 0 },
     marketSections: [],
     marketSectionItems: [],
+    homeSettings: null,        // pengaturan tampilan beranda (produk carousel & angka pencapaian)
     adminEmails: [],
     vouchers: [],
     voucherStats: {},
@@ -790,7 +791,7 @@ async function fetchAdminExtras() {
 async function fetchAllData() {
     if (!sb) return;
     try {
-        const [batchesRes, settingsRes, paymentRes, productsRes, variantsRes, sectionsRes, sectionItemsRes, qnaCatsRes, qnaItemsRes] = await Promise.all([
+        const [batchesRes, settingsRes, paymentRes, productsRes, variantsRes, sectionsRes, sectionItemsRes, qnaCatsRes, qnaItemsRes, homeRes] = await Promise.all([
             sb.from('batches').select('*'),
             sb.from('country_settings').select('*'),
             sb.from('payment_settings').select('*').eq('id', 'default').maybeSingle(),
@@ -799,7 +800,8 @@ async function fetchAllData() {
             sb.from('market_sections').select('*').order('display_order', { ascending: true }),
             sb.from('market_section_products').select('*'),
             sb.from('qna_categories').select('*').order('display_order', { ascending: true }),
-            sb.from('qna_items').select('*').order('display_order', { ascending: true })
+            sb.from('qna_items').select('*').order('display_order', { ascending: true }),
+            sb.from('home_settings').select('*').eq('id', 'default').maybeSingle()
         ]);
 
         // Produk marketplace dibuat non-fatal: kalau tabelnya belum ada / gagal dimuat,
@@ -810,6 +812,7 @@ async function fetchAllData() {
         if (sectionItemsRes.error) console.warn('Gagal memuat isi baris rekomendasi:', sectionItemsRes.error.message);
         if (qnaCatsRes.error) console.warn('Gagal memuat kategori QnA:', qnaCatsRes.error.message);
         if (qnaItemsRes.error) console.warn('Gagal memuat pertanyaan QnA:', qnaItemsRes.error.message);
+        if (homeRes.error) console.warn('Gagal memuat pengaturan beranda:', homeRes.error.message);
 
         if (batchesRes.error || settingsRes.error || paymentRes.error) {
             throw batchesRes.error || settingsRes.error || paymentRes.error;
@@ -842,6 +845,7 @@ async function fetchAllData() {
         if (variantsRes.data) state.productVariants = variantsRes.data;
         if (sectionsRes.data) state.marketSections = sectionsRes.data;
         if (sectionItemsRes.data) state.marketSectionItems = sectionItemsRes.data;
+        if (homeRes.data) state.homeSettings = homeRes.data;
         if (qnaCatsRes.data) state.qnaCategories = qnaCatsRes.data;
         if (qnaItemsRes.data) state.qnaItems = qnaItemsRes.data;
 
@@ -7501,11 +7505,6 @@ function reviewStarsHtml(rating) {
 // Sorotan produk memakai gaya kartu bertumpuk (photocard): kartu depan bisa di-tap
 // untuk buka detail, geser kiri/kanan atau klik titik untuk pindah kartu.
 // Angka pencapaian diatur sekali di HOME_STATS (js/config.js).
-const HOME_STACK_POSITIONS = [
-    'translate3d(0, 0, 0) rotate(0deg) scale(1)',
-    'translate3d(0, 16px, 0) rotate(-4deg) scale(.94)',
-    'translate3d(0, 30px, 0) rotate(4deg) scale(.88)'
-];
 const HOME_STACK_GRADIENTS = [
     ['#d9c6ff', '#a8e6d6'],
     ['#ffd1ec', '#cdb8ff'],
@@ -7523,15 +7522,15 @@ let homeStackTimer = null;
 let homeStackReduced = false;
 
 function renderHomeStats() {
-    if (typeof HOME_STATS !== 'object' || !HOME_STATS) return;
+    const stats = getHomeSettingsStats();
     const set = (id, value) => {
         const el = document.getElementById(id);
         if (el) el.textContent = value;
     };
-    set('home-stat-orders', (Number(HOME_STATS.ordersDone) || 0).toLocaleString('id-ID'));
-    set('home-stat-testimonials', (Number(HOME_STATS.testimonials) || 0).toLocaleString('id-ID'));
-    set('home-stat-rating', (Number(HOME_STATS.rating) || 0).toFixed(1));
-    set('home-stat-since', String(HOME_STATS.since || ''));
+    set('home-stat-orders', stats.ordersDone.toLocaleString('id-ID'));
+    set('home-stat-testimonials', stats.testimonials.toLocaleString('id-ID'));
+    set('home-stat-rating', stats.rating.toFixed(1));
+    set('home-stat-since', String(stats.since || ''));
 }
 
 function renderHomeCarousel() {
@@ -7540,11 +7539,18 @@ function renderHomeCarousel() {
     const seg = document.getElementById('home-seg');
     if (!section || !stack || !seg) return;
 
-    // Produk terlaris dulu supaya kartu paling depan yang paling relevan.
-    const products = (typeof getMarketBaseProducts === 'function' ? getMarketBaseProducts() : [])
-        .slice()
-        .sort((a, b) => (Number(b.sold_count) || 0) - (Number(a.sold_count) || 0))
-        .slice(0, 6);
+    // Urutan produk diatur admin (Pengaturan Beranda). Kalau admin belum memilih,
+    // dipakai produk terlaris supaya beranda tidak kosong.
+    const base = (typeof getMarketBaseProducts === 'function' ? getMarketBaseProducts() : []);
+    const chosenIds = getHomeCarouselProductIds();
+    let products;
+    if (chosenIds.length > 0) {
+        const byId = new Map(base.map(product => [product.id, product]));
+        products = chosenIds.map(id => byId.get(id)).filter(Boolean);
+    } else {
+        products = base.slice().sort((a, b) => (Number(b.sold_count) || 0) - (Number(a.sold_count) || 0));
+    }
+    products = products.slice(0, 8);
 
     if (products.length === 0) {
         section.classList.add('hidden');
@@ -7578,23 +7584,39 @@ function renderHomeCarousel() {
     startHomeCarousel();
 }
 
-function layoutHomeStack() {
-    const cards = [...document.querySelectorAll('#home-stack .photo-card')];
+// Coverflow: kartu tengah tegak paling depan, kartu lain miring & mundur ke
+// samping (perspective diatur di css/style.css). Di layar sempit hanya tiga
+// kartu yang tampil supaya tidak melebar keluar layar.
+function layoutHomeStack(position = homeStackIndex) {
+    const stack = document.getElementById('home-stack');
+    if (!stack) return;
+    const cards = [...stack.querySelectorAll('.photo-card')];
     const total = cards.length;
     if (total === 0) return;
+
     homeStackIndex = ((homeStackIndex % total) + total) % total;
 
+    const narrow = stack.clientWidth > 0 && stack.clientWidth < 460;
+    const spread = narrow ? 46 : 62;
+    const maxDepth = narrow ? 1 : 2;
+
     cards.forEach((card, index) => {
-        const position = (index - homeStackIndex + total) % total;
-        card.style.zIndex = String(total - position);
-        card.style.transform = HOME_STACK_POSITIONS[Math.min(position, 2)];
-        card.style.opacity = position < 3 ? '1' : '0';
-        card.style.pointerEvents = position === 0 ? 'auto' : 'none';
-        card.tabIndex = position === 0 ? 0 : -1;
-        card.setAttribute('aria-hidden', position === 0 ? 'false' : 'true');
+        let offset = ((index - position) % total + total) % total;
+        if (offset > total / 2) offset -= total;
+        const depth = Math.abs(offset);
+        const hidden = depth > maxDepth;
+
+        card.style.transform = `translateX(${offset * spread}%) translateZ(${-depth * 100}px) rotateY(${-offset * 30}deg) scale(${1 - depth * 0.05})`;
+        card.style.zIndex = String(Math.round(10 - depth));
+        card.style.opacity = hidden ? '0' : String(Math.max(0, Math.min(1, 1 - Math.max(0, depth - 1) * 0.35)));
+        card.style.filter = `brightness(${1 - Math.min(depth, 1) * 0.28})`;
+        card.style.pointerEvents = hidden ? 'none' : 'auto';
+        card.tabIndex = hidden ? -1 : 0;
+        card.setAttribute('aria-hidden', hidden ? 'true' : 'false');
     });
 
-    const product = homeStackProducts[homeStackIndex];
+    const shown = Math.round(((position % total) + total) % total);
+    const product = homeStackProducts[shown];
     if (product) {
         const name = document.getElementById('home-cap-name');
         const price = document.getElementById('home-cap-price');
@@ -7608,7 +7630,7 @@ function layoutHomeStack() {
     }
 
     document.querySelectorAll('#home-seg button').forEach((dot, index) => {
-        const active = index === homeStackIndex;
+        const active = index === shown;
         dot.classList.toggle('is-active', active);
         dot.setAttribute('aria-selected', active ? 'true' : 'false');
     });
@@ -7644,6 +7666,8 @@ function initHomeCarousel() {
     let startX = 0;
     let startY = 0;
     let pointerId = null;
+    let dragging = false;
+    let dragOffset = 0;
     let suppressClick = false;
 
     stack.addEventListener('pointerdown', event => {
@@ -7651,34 +7675,58 @@ function initHomeCarousel() {
         startX = event.clientX;
         startY = event.clientY;
         pointerId = event.pointerId;
+        dragging = false;
+        dragOffset = 0;
         suppressClick = false;
         stopHomeCarousel();
     });
 
-    stack.addEventListener('pointerup', event => {
+    stack.addEventListener('pointermove', event => {
         if (pointerId === null || event.pointerId !== pointerId) return;
-        pointerId = null;
         const dx = event.clientX - startX;
         const dy = event.clientY - startY;
-        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-            // Geser = pindah kartu, jangan sekaligus membuka detail produk.
-            suppressClick = true;
-            stepHomeStack(dx < 0 ? 1 : -1);
-            setTimeout(() => { suppressClick = false; }, 350);
+        if (!dragging && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+            dragging = true;
+            stack.classList.add('is-dragging');
+            try { stack.setPointerCapture(pointerId); } catch (_) { /* browser lama */ }
         }
-        startHomeCarousel();
+        if (!dragging) return;
+        // 140px geseran = 1 kartu, sama seperti preview coverflow.
+        dragOffset = -dx / 140;
+        layoutHomeStack(homeStackIndex + dragOffset);
     });
 
-    stack.addEventListener('pointercancel', () => {
+    const endDrag = () => {
+        stack.classList.remove('is-dragging');
+        if (dragging) {
+            homeStackIndex = Math.round(homeStackIndex + dragOffset);
+            dragOffset = 0;
+            dragging = false;
+            // Geser tidak boleh ikut membuka detail produk.
+            suppressClick = true;
+            setTimeout(() => { suppressClick = false; }, 350);
+            layoutHomeStack();
+        }
         pointerId = null;
-        suppressClick = false;
         startHomeCarousel();
-    });
+    };
+
+    stack.addEventListener('pointerup', endDrag);
+    stack.addEventListener('pointercancel', endDrag);
 
     stack.addEventListener('click', event => {
         if (suppressClick) return;
         const card = event.target.closest('.photo-card');
         if (!card) return;
+        const cards = [...stack.querySelectorAll('.photo-card')];
+        const index = cards.indexOf(card);
+        // Kartu samping: pilih dulu. Kartu depan: buka detail produk.
+        if (index >= 0 && index !== homeStackIndex) {
+            homeStackIndex = index;
+            layoutHomeStack();
+            startHomeCarousel();
+            return;
+        }
         const productId = card.dataset.productId;
         if (productId && typeof openProductDetail === 'function') openProductDetail(productId);
     });
@@ -7728,6 +7776,174 @@ function syncBottomNav() {
     grid.style.gridTemplateColumns = `repeat(${Math.max(visible.length, 1)}, minmax(0, 1fr))`;
 
     markBottomNavActive(state.currentPage);
+}
+
+// ---------- Admin: atur produk carousel & angka pencapaian beranda ----------
+// Disimpan di tabel home_settings (satu baris, id = 'default'). Kalau barisnya
+// belum ada / tabel belum dibuat, beranda memakai nilai bawaan js/config.js.
+let homeSettingsDraft = null;
+
+function getHomeSettingsStats() {
+    const stored = state.homeSettings && typeof state.homeSettings.stats === 'object' && state.homeSettings.stats
+        ? state.homeSettings.stats
+        : {};
+    const base = typeof HOME_STATS === 'object' && HOME_STATS ? HOME_STATS : {};
+    const pick = (key, fallback) => {
+        const value = stored[key];
+        const number = Number(value);
+        return value === null || value === undefined || value === '' || !Number.isFinite(number) ? fallback : number;
+    };
+    return {
+        ordersDone: Math.max(0, Math.floor(pick('ordersDone', Number(base.ordersDone) || 0))),
+        testimonials: Math.max(0, Math.floor(pick('testimonials', Number(base.testimonials) || 0))),
+        rating: Math.min(5, Math.max(0, pick('rating', Number(base.rating) || 0))),
+        since: Math.floor(pick('since', Number(base.since) || 0))
+    };
+}
+
+function getHomeCarouselProductIds() {
+    const list = state.homeSettings && Array.isArray(state.homeSettings.carousel_product_ids)
+        ? state.homeSettings.carousel_product_ids
+        : [];
+    return list.map(id => String(id)).filter(Boolean);
+}
+
+function openHomeSettings() {
+    if (!state.user) return;
+    const stats = getHomeSettingsStats();
+    homeSettingsDraft = { items: getHomeCarouselProductIds() };
+
+    document.getElementById('home-stat-orders-input').value = stats.ordersDone;
+    document.getElementById('home-stat-testimonials-input').value = stats.testimonials;
+    document.getElementById('home-stat-rating-input').value = stats.rating.toFixed(1);
+    document.getElementById('home-stat-since-input').value = stats.since;
+
+    const search = document.getElementById('home-product-search');
+    if (search) search.value = '';
+
+    renderHomeSettingsLists();
+    openModal('home-settings-modal');
+}
+
+function closeHomeSettings() {
+    homeSettingsDraft = null;
+    closeModal('home-settings-modal');
+}
+
+function renderHomeSettingsLists() {
+    if (!homeSettingsDraft) return;
+    const selectedList = document.getElementById('home-selected-list');
+    const pickerList = document.getElementById('home-picker-list');
+    if (!selectedList || !pickerList) return;
+
+    const products = state.products || [];
+    const byId = new Map(products.map(product => [product.id, product]));
+
+    selectedList.innerHTML = homeSettingsDraft.items.map((productId, index) => {
+        const product = byId.get(productId);
+        return `
+            <div class="flex items-center gap-2 p-2 rounded-xl bg-white border border-slate-200">
+                <span class="text-[10px] font-black text-slate-400 w-3 shrink-0">${index + 1}</span>
+                <span class="min-w-0 flex-1 text-[11px] font-bold text-slate-700 truncate">${escapeHtml(product ? product.name : 'Produk tidak ditemukan')}</span>
+                <button type="button" onclick="moveHomeProduct(${index}, -1)" ${index === 0 ? 'disabled' : ''} class="w-6 h-6 rounded-lg bg-slate-100 text-[10px] font-black text-slate-600 disabled:opacity-30 shrink-0">↑</button>
+                <button type="button" onclick="moveHomeProduct(${index}, 1)" ${index === homeSettingsDraft.items.length - 1 ? 'disabled' : ''} class="w-6 h-6 rounded-lg bg-slate-100 text-[10px] font-black text-slate-600 disabled:opacity-30 shrink-0">↓</button>
+                <button type="button" onclick="removeHomeProduct(${index})" class="w-6 h-6 rounded-lg bg-rose-50 text-[11px] font-black text-rose-600 shrink-0">×</button>
+            </div>`;
+    }).join('') || '<p class="text-[11px] text-slate-500 font-medium">Belum ada produk dipilih. Kalau kosong, beranda otomatis memakai produk terlaris.</p>';
+
+    const keyword = (document.getElementById('home-product-search')?.value || '').trim().toLowerCase();
+    const available = products.filter(product =>
+        !homeSettingsDraft.items.includes(product.id) &&
+        (!keyword || (product.name || '').toLowerCase().includes(keyword))
+    );
+
+    if (available.length === 0) {
+        pickerList.innerHTML = `<p class="text-[11px] text-slate-400 font-medium">${products.length === 0 ? 'Belum ada produk. Tambahkan produk dulu di halaman Marketplace.' : 'Tidak ada produk lain yang bisa ditambahkan.'}</p>`;
+        return;
+    }
+
+    pickerList.innerHTML = available.slice(0, 30).map(product => `
+        <button type="button" onclick="addHomeProduct('${escapeHtml(product.id)}')" class="w-full flex items-center gap-2 p-2 rounded-xl bg-white border border-slate-200 hover:border-lilac-300 hover:bg-lilac-50 text-left transition">
+            <span class="min-w-0 flex-1 text-[11px] font-bold text-slate-700 truncate">${escapeHtml(product.name)}</span>
+            <span class="text-[10px] font-extrabold text-slate-400 shrink-0">${formatRupiah(product.price)}</span>
+            <span class="text-sm font-black text-lilac-500 shrink-0">+</span>
+        </button>`).join('');
+}
+
+function addHomeProduct(productId) {
+    if (!homeSettingsDraft || !productId) return;
+    if (homeSettingsDraft.items.includes(productId)) return;
+    if (homeSettingsDraft.items.length >= 8) {
+        showToast('Maksimal 8 produk di carousel beranda.', 'error');
+        return;
+    }
+    homeSettingsDraft.items.push(productId);
+    renderHomeSettingsLists();
+}
+
+function removeHomeProduct(index) {
+    if (!homeSettingsDraft || index < 0 || index >= homeSettingsDraft.items.length) return;
+    homeSettingsDraft.items.splice(index, 1);
+    renderHomeSettingsLists();
+}
+
+function moveHomeProduct(index, direction) {
+    if (!homeSettingsDraft) return;
+    const target = index + direction;
+    if (target < 0 || target >= homeSettingsDraft.items.length) return;
+    [homeSettingsDraft.items[index], homeSettingsDraft.items[target]] = [homeSettingsDraft.items[target], homeSettingsDraft.items[index]];
+    renderHomeSettingsLists();
+}
+
+async function handleSaveHomeSettings(event) {
+    event.preventDefault();
+    if (!state.user || !sb || !homeSettingsDraft) return;
+
+    const readNumber = (id, fallback) => {
+        const raw = String(document.getElementById(id).value || '').replace(/\./g, '').replace(',', '.');
+        const value = Number(raw);
+        return Number.isFinite(value) ? value : fallback;
+    };
+
+    const stats = {
+        ordersDone: Math.max(0, Math.floor(readNumber('home-stat-orders-input', 0))),
+        testimonials: Math.max(0, Math.floor(readNumber('home-stat-testimonials-input', 0))),
+        rating: Math.round(Math.min(5, Math.max(0, readNumber('home-stat-rating-input', 5))) * 10) / 10,
+        since: Math.max(1900, Math.min(2100, Math.floor(readNumber('home-stat-since-input', 2023))))
+    };
+
+    const saveBtn = document.getElementById('home-settings-save-btn');
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Menyimpan...';
+
+    try {
+        const { error } = await sb.from('home_settings').upsert({
+            id: 'default',
+            carousel_product_ids: homeSettingsDraft.items,
+            stats,
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'id' });
+        if (error) throw error;
+
+        homeSettingsDraft = null;
+        closeModal('home-settings-modal');
+        await fetchAllData();
+        renderHomeCarousel();
+        renderHomeStats();
+        showToast('Tampilan beranda disimpan!');
+    } catch (err) {
+        console.error('Simpan pengaturan beranda error:', err);
+        const missingTable = String(err?.code || '') === '42P01' || /home_settings/i.test(String(err?.message || ''));
+        showToast(
+            missingTable
+                ? 'Tabel home_settings belum ada. Jalankan supabase/setup.sql dulu.'
+                : (err?.message || 'Gagal menyimpan pengaturan beranda.'),
+            'error'
+        );
+    } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Simpan';
+    }
 }
 
 function renderTestimonials() {

@@ -305,6 +305,17 @@ create table if not exists public.market_section_products (
 create index if not exists market_section_products_section_idx
     on public.market_section_products (section_id, position);
 
+-- 1j-2. Pengaturan tampilan beranda (satu baris dengan id = 'default')
+-- carousel_product_ids = urutan id produk yang tampil di kartu beranda
+-- stats = angka kartu pencapaian: {"ordersDone":6000,"testimonials":4500,"rating":5,"since":2023}
+-- Baris kosong = beranda memakai nilai bawaan di js/config.js (HOME_STATS).
+create table if not exists public.home_settings (
+    id                   text primary key,
+    carousel_product_ids jsonb not null default '[]'::jsonb,
+    stats                jsonb not null default '{}'::jsonb,
+    updated_at           timestamptz not null default now()
+);
+
 -- 1k. Voucher / kode potongan harga (dipakai saat checkout marketplace)
 create table if not exists public.vouchers (
     code        text primary key,                                  -- disimpan huruf besar
@@ -609,7 +620,7 @@ begin
     for r in
         select policyname, tablename from pg_policies
          where schemaname = 'public'
-           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'product_variants', 'order_requests', 'market_sections', 'market_section_products', 'vouchers', 'restock_requests', 'qna_categories', 'qna_items', 'audit_log', 'profiles', 'order_items')
+           and tablename in ('batches', 'country_settings', 'payment_settings', 'invoices', 'invoice_lookup_misses', 'proof_uploads', 'products', 'product_variants', 'order_requests', 'market_sections', 'market_section_products', 'home_settings', 'vouchers', 'restock_requests', 'qna_categories', 'qna_items', 'audit_log', 'profiles', 'order_items')
     loop
         execute format('drop policy %I on public.%I', r.policyname, r.tablename);
     end loop;
@@ -636,6 +647,7 @@ alter table public.product_variants       enable row level security;
 alter table public.order_requests         enable row level security;   -- tanpa policy: hanya lewat fungsi
 alter table public.market_sections        enable row level security;
 alter table public.market_section_products enable row level security;
+alter table public.home_settings        enable row level security;
 alter table public.vouchers               enable row level security;   -- tanpa policy: hanya lewat fungsi
 alter table public.restock_requests       enable row level security;
 alter table public.admins                 enable row level security;
@@ -707,6 +719,13 @@ create policy "market_sections_admin_ubah" on public.market_sections
 create policy "market_section_products_baca_publik" on public.market_section_products
     for select to anon, authenticated using (true);
 create policy "market_section_products_admin_ubah" on public.market_section_products
+    for all to authenticated
+    using ((select public.is_admin())) with check ((select public.is_admin()));
+
+-- Pengaturan beranda: semua orang boleh membaca, hanya admin yang mengubah.
+create policy "home_settings_baca_publik" on public.home_settings
+    for select to anon, authenticated using (true);
+create policy "home_settings_admin_ubah" on public.home_settings
     for all to authenticated
     using ((select public.is_admin())) with check ((select public.is_admin()));
 
@@ -790,6 +809,9 @@ grant select on public.market_sections to anon, authenticated;
 grant insert, update, delete on public.market_sections to authenticated;
 grant select on public.market_section_products to anon, authenticated;
 grant insert, update, delete on public.market_section_products to authenticated;
+
+grant select on public.home_settings to anon, authenticated;
+grant insert, update, delete on public.home_settings to authenticated;
 
 revoke all on public.vouchers from anon, authenticated;
 grant select, insert, update, delete on public.vouchers to authenticated;   -- dibatasi policy admin
@@ -1950,7 +1972,7 @@ declare
     t text;
 begin
     if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products', 'product_variants', 'market_sections', 'market_section_products', 'vouchers', 'qna_categories', 'qna_items'] loop
+        foreach t in array array['batches', 'country_settings', 'payment_settings', 'invoices', 'products', 'product_variants', 'market_sections', 'market_section_products', 'home_settings', 'vouchers', 'qna_categories', 'qna_items'] loop
             if not exists (
                 select 1 from pg_publication_tables
                  where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
