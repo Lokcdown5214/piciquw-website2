@@ -712,10 +712,10 @@ img[data-logo-state="failed"] + .logo-fallback { display: flex; }
     from { opacity: 0; transform: translateY(40px) scale(0.5); }
 }
 
-/* Tagline beranda: lebih besar dengan kilau lilac–tosca yang mengalir pelan. */
+/* Tagline beranda: teks berwarna lilac–tosca yang mengalir pelan (bukan abu flat). */
 .hero-tagline {
-    background-image: linear-gradient(100deg, #334155 0%, #334155 34%, #8549D6 46%, #21B395 56%, #334155 70%, #334155 100%);
-    background-size: 300% 100%;
+    background-image: linear-gradient(100deg, #7B3FCF 0%, #9F67EC 22%, #15917A 50%, #9F67EC 78%, #7B3FCF 100%);
+    background-size: 220% 100%;
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -733,8 +733,8 @@ img[data-logo-state="failed"] + .logo-fallback { display: flex; }
 @supports not ((-webkit-background-clip: text) or (background-clip: text)) {
     .hero-tagline {
         background: none;
-        color: #334155;
-        -webkit-text-fill-color: #334155;
+        color: #7B3FCF;
+        -webkit-text-fill-color: #7B3FCF;
     }
 }
 
@@ -800,8 +800,6 @@ img[data-logo-state="failed"] + .logo-fallback { display: flex; }
     }
     .hero-tagline {
         animation: none;
-        background: none;
-        color: #334155;
-        -webkit-text-fill-color: #334155;
+        background-position: 0% 0;
     }
 }
