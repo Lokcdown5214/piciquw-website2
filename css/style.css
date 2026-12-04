@@ -649,7 +649,7 @@ img[data-logo-state="failed"] + .logo-fallback { display: flex; }
     font-weight: 800;
     line-height: 1.15;
     -webkit-tap-highlight-color: transparent;
-    transition: background-color 0.25s, color 0.25s, box-shadow 0.25s;
+    transition: background-color 0.25s, color 0.25s, box-shadow 0.25s, transform 0.15s;
 }
 
 .bottom-nav-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -712,21 +712,41 @@ img[data-logo-state="failed"] + .logo-fallback { display: flex; }
     from { opacity: 0; transform: translateY(40px) scale(0.5); }
 }
 
-/* Efek hover dari mock: menu naik 2px, kotak pencapaian naik 6px. */
+/* Efek hover/tekan dari mock: menu naik 2px, kotak pencapaian naik 6px. */
 .nav-pill {
     transition: background-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s;
+}
+
+#home-stats > * {
+    transition: transform 0.25s, box-shadow 0.25s;
 }
 
 @media (hover: hover) and (pointer: fine) {
     .nav-pill:hover { transform: translateY(-2px); }
 
-    #home-stats > * {
-        transition: transform 0.25s, box-shadow 0.25s;
-    }
-
     #home-stats > *:hover {
         transform: translateY(-6px);
         box-shadow: 0 16px 32px -20px rgba(109, 53, 184, 0.6);
+    }
+}
+
+/* Layar sentuh tidak punya hover, jadi efek yang sama dipicu saat ditekan. */
+@media (hover: none) {
+    .nav-pill:active { transform: translateY(-2px); }
+
+    #home-stats > *:active {
+        transform: translateY(-6px);
+        box-shadow: 0 16px 32px -20px rgba(109, 53, 184, 0.6);
+    }
+
+    .bottom-nav-item:active {
+        transform: translateY(-2px) scale(0.95);
+        background: rgba(159, 103, 236, 0.12);
+    }
+
+    /* Tombol halaman yang sedang aktif tetap bergradasi saat ditekan */
+    .bottom-nav-item.is-active:active {
+        background: linear-gradient(140deg, #9F67EC, #8549D6);
     }
 }
 

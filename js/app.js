@@ -693,12 +693,16 @@ function bindHomeStatGlow() {
     if (!card || card.dataset.glow === 'true') return;
     card.dataset.glow = 'true';
 
-    card.addEventListener('pointermove', event => {
+    const moveGlow = event => {
         const rect = card.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
         card.style.setProperty('--mx', `${((event.clientX - rect.left) / rect.width) * 100}%`);
         card.style.setProperty('--my', `${((event.clientY - rect.top) / rect.height) * 100}%`);
-    });
+    };
+
+    // pointermove untuk mouse, pointerdown supaya di HP sorotan muncul di titik sentuh.
+    card.addEventListener('pointermove', moveGlow);
+    card.addEventListener('pointerdown', moveGlow);
 }
 
 async function initApp() {
