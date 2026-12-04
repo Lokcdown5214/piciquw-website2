@@ -712,10 +712,40 @@ img[data-logo-state="failed"] + .logo-fallback { display: flex; }
     from { opacity: 0; transform: translateY(40px) scale(0.5); }
 }
 
+/* Efek hover dari mock: menu naik 2px, kotak pencapaian naik 6px. */
+.nav-pill {
+    transition: background-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .nav-pill:hover { transform: translateY(-2px); }
+
+    #home-stats > * {
+        transition: transform 0.25s, box-shadow 0.25s;
+    }
+
+    #home-stats > *:hover {
+        transform: translateY(-6px);
+        box-shadow: 0 16px 32px -20px rgba(109, 53, 184, 0.6);
+    }
+}
+
+/* Sorotan mengikuti kursor di kartu "Pesanan selesai" (sama seperti mock). */
+#home-stat-orders-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(circle at var(--mx, 80%) var(--my, 0%), rgba(255, 255, 255, 0.25), transparent 45%);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .photo-card,
     .photo-seg button,
     .bottom-nav-item { transition: none; }
+    .nav-pill,
+    #home-stats > * { transition: none; }
     .badge-shine::after { animation: none; display: none; }
     .hero-brand .brand-letter {
         animation: none;

@@ -45,7 +45,7 @@
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
     <link rel="stylesheet" href="css/tailwind.css?v=34">
-    <link rel="stylesheet" href="css/style.css?v=14">
+    <link rel="stylesheet" href="css/style.css?v=15">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
 
@@ -318,7 +318,7 @@
 
             <!-- Pencapaian PICIQUW. Angkanya diatur sekali di HOME_STATS (js/config.js) -->
             <section id="home-stats" class="grid grid-cols-3 gap-2.5 sm:gap-4" aria-label="Pencapaian PICIQUW">
-                <div class="col-span-3 rounded-3xl px-5 py-5 sm:px-7 sm:py-6 text-white bg-gradient-to-br from-lilac-600 via-purple-500 to-tosca-500 shadow-md">
+                <div id="home-stat-orders-card" class="relative overflow-hidden col-span-3 rounded-3xl px-5 py-5 sm:px-7 sm:py-6 text-white bg-gradient-to-br from-lilac-600 via-purple-500 to-tosca-500 shadow-md">
                     <p class="font-display font-black text-4xl sm:text-5xl leading-none tracking-tight"><span id="home-stat-orders">6.000</span>+</p>
                     <p class="mt-1.5 text-xs sm:text-sm font-semibold text-white/85">Pesanan selesai</p>
                 </div>
@@ -3554,6 +3554,6 @@
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
     <script src="js/vendor/qrcode.bundle.js?v=1" defer></script>
-    <script src="js/app.js?v=79" defer></script>
+    <script src="js/app.js?v=80" defer></script>
 </body>
 </html>

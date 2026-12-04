@@ -686,9 +686,25 @@ function splitHeroBrand() {
     });
 }
 
+// Sorotan lembut mengikuti kursor di kartu "Pesanan selesai" (efek dari mock).
+// Posisi kursor disimpan sebagai --mx/--my lalu dipakai ::after di css/style.css.
+function bindHomeStatGlow() {
+    const card = document.getElementById('home-stat-orders-card');
+    if (!card || card.dataset.glow === 'true') return;
+    card.dataset.glow = 'true';
+
+    card.addEventListener('pointermove', event => {
+        const rect = card.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        card.style.setProperty('--mx', `${((event.clientX - rect.left) / rect.width) * 100}%`);
+        card.style.setProperty('--my', `${((event.clientY - rect.top) / rect.height) * 100}%`);
+    });
+}
+
 async function initApp() {
     document.getElementById('year').textContent = new Date().getFullYear();
     splitHeroBrand();
+    bindHomeStatGlow();
     applyMobileNavState(readMobileNavHidden());
     renderQnaPills();
     renderQnaSection();
