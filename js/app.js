@@ -7521,16 +7521,81 @@ let homeStackKey = '';
 let homeStackTimer = null;
 let homeStackReduced = false;
 
+// Angka "pesanan selesai" & "testimoni pembeli" menghitung naik dari 0 saat
+// bagian itu pertama kali terlihat (sekali per muat halaman, ±1,1 detik).
+let homeStatsAnimated = false;
+let homeStatsObserver = null;
+
 function renderHomeStats() {
     const stats = getHomeSettingsStats();
-    const set = (id, value) => {
-        const el = document.getElementById(id);
-        if (el) el.textContent = value;
+    const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    setHomeCountTarget('home-stat-orders', stats.ordersDone, reduced);
+    setHomeCountTarget('home-stat-testimonials', stats.testimonials, reduced);
+
+    const ratingEl = document.getElementById('home-stat-rating');
+    if (ratingEl) ratingEl.textContent = stats.rating.toFixed(1);
+    const sinceEl = document.getElementById('home-stat-since');
+    if (sinceEl) sinceEl.textContent = String(stats.since || '');
+
+    if (!homeStatsAnimated && !homeStatsObserver) initHomeStatsCounter();
+}
+
+function setHomeCountTarget(id, value, reduced) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const end = Math.max(0, Math.floor(Number(value) || 0));
+    el.dataset.countTarget = String(end);
+    // Sudah pernah dihitung (atau user minta gerakan dikurangi): langsung angka akhir.
+    el.textContent = (homeStatsAnimated || reduced) ? end.toLocaleString('id-ID') : '0';
+}
+
+function initHomeStatsCounter() {
+    const section = document.getElementById('home-stats');
+    const reduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    const showFinal = () => {
+        homeStatsAnimated = true;
+        ['home-stat-orders', 'home-stat-testimonials'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = (Number(el.dataset.countTarget) || 0).toLocaleString('id-ID');
+        });
     };
-    set('home-stat-orders', stats.ordersDone.toLocaleString('id-ID'));
-    set('home-stat-testimonials', stats.testimonials.toLocaleString('id-ID'));
-    set('home-stat-rating', stats.rating.toFixed(1));
-    set('home-stat-since', String(stats.since || ''));
+
+    if (!section || reduced || typeof IntersectionObserver !== 'function') {
+        showFinal();
+        return;
+    }
+
+    homeStatsObserver = new IntersectionObserver(entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return;
+        homeStatsAnimated = true;
+        if (homeStatsObserver) homeStatsObserver.disconnect();
+        homeStatsObserver = null;
+        animateHomeStats();
+    }, { threshold: 0.35 });
+
+    homeStatsObserver.observe(section);
+}
+
+function animateHomeStats() {
+    const targets = ['home-stat-orders', 'home-stat-testimonials']
+        .map(id => document.getElementById(id))
+        .filter(Boolean);
+    if (targets.length === 0) return;
+
+    const duration = 1100;
+    const start = performance.now();
+    const step = now => {
+        const progress = Math.min((now - start) / duration, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        targets.forEach(el => {
+            const end = Number(el.dataset.countTarget) || 0;
+            el.textContent = Math.round(end * eased).toLocaleString('id-ID');
+        });
+        if (progress < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
 }
 
 function renderHomeCarousel() {
