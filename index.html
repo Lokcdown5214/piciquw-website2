@@ -45,7 +45,7 @@
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
     <link rel="stylesheet" href="css/tailwind.css?v=34">
-    <link rel="stylesheet" href="css/style.css?v=20">
+    <link rel="stylesheet" href="css/style.css?v=21">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
 
@@ -212,7 +212,7 @@
 
     <!-- Top Navigation Bar -->
     <header class="relative z-20 pt-4 sm:pt-5 px-4 sm:px-8">
-        <div class="relative max-w-7xl mx-auto bg-white/95 backdrop-blur-md border-2 border-lilac-100 rounded-3xl sm:rounded-full p-3 sm:px-7 sm:py-3 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
+        <div class="relative max-w-6xl mx-auto bg-white/95 backdrop-blur-md border-2 border-lilac-100 rounded-3xl sm:rounded-full p-3 sm:px-7 sm:py-3 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
             <!-- Logo + tombol akun khusus HP (menu "Masuk" dulu di navigasi bawah) -->
             <div class="relative w-full sm:w-auto flex items-center justify-center">
             <button onclick="switchPage('home')" class="flex items-center justify-center sm:justify-start gap-2.5 group">
@@ -282,7 +282,7 @@
         </div>
 
         <!-- ==================== PAGE 1: HOMEPAGE (CLEAN WITHOUT QNA) ==================== -->
-        <section id="page-home" class="max-w-7xl mx-auto space-y-7 sm:space-y-10">
+        <section id="page-home" class="max-w-6xl mx-auto space-y-7 sm:space-y-10">
             <!-- Hero Section -->
             <div class="text-center max-w-2xl mx-auto pt-1 sm:pt-2">
                 <div class="badge-shine inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-1.5 rounded-full bg-white border-2 border-lilac-200 text-[10px] sm:text-xs font-extrabold text-lilac-700 mb-3.5 sm:mb-4 shadow-sm tracking-wide max-w-full">
@@ -299,11 +299,8 @@
             </div>
 
             <!-- Banner pengumuman (diatur admin lewat Dashboard) — khusus beranda.
-                 Lebarnya sama dengan navigasi di atas (max-w-7xl) supaya tepi kiri-kanan rata. -->
+                 Lebarnya sama dengan navigasi dan kartu di bawahnya (max-w-6xl). -->
             <div id="site-announcement" class="hidden bg-gradient-to-r from-orange-500 via-rose-500 to-lilac-600 text-white shadow-sm rounded-3xl overflow-hidden"></div>
-
-            <!-- Isi beranda lainnya tetap selebar 6xl seperti sebelumnya -->
-            <div class="max-w-6xl mx-auto space-y-7 sm:space-y-10">
 
             <!-- Sorotan produk: kartu bertumpuk ala photocard. Isinya diambil dari produk
                  aktif di Marketplace (js/app.js: renderHomeCarousel), disembunyikan kalau kosong. -->
@@ -385,7 +382,6 @@
                     <p class="text-[10px] sm:text-[11px] font-semibold text-slate-400 mt-2.5">Ulasan bisa dikirim setelah pesananmu berstatus lunas.</p>
                 </div>
             </div>
-            </div><!-- /isi beranda (max-w-6xl) -->
 
         </section>
 
@@ -1625,7 +1621,7 @@
                         <img id="announcement-image-preview" alt="Pratinjau banner" class="hidden w-28 h-16 rounded-xl object-cover border border-slate-200 shrink-0">
                         <div class="min-w-0 flex-1">
                             <input type="file" id="announcement-image-input" accept="image/jpeg,image/png,image/webp" onchange="handleUploadAnnouncementImage(event)" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-orange-100 file:text-orange-700 cursor-pointer">
-                            <p class="text-[10px] text-slate-400 mt-1">Gambar banner (opsional). Disarankan 1600 × 600 px (rasio 8:3), JPG/PNG.</p>
+                            <p class="text-[10px] text-slate-400 mt-1">Gambar banner (opsional). Disarankan 1600 × 480 px (rasio 10:3), JPG/PNG.</p>
                         </div>
                     </div>
                     <input type="text" id="announcement-message" maxlength="200" placeholder="Contoh: PO batch KR ditutup 10 Des — buruan checkout!" class="w-full px-4 py-2.5 rounded-2xl bg-slate-50 border-2 border-slate-200 focus:border-orange-500 outline-none text-xs sm:text-sm font-bold text-slate-800">
