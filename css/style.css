@@ -65,7 +65,7 @@ button:not(:disabled):active {
 
 /* Gambar banner membesar sangat sedikit saat diarahkan kursor.
    Rasionya dikunci supaya gambar buatan sendiri tidak terpotong di desktop:
-   ukuran desain 1600 × 320 px (rasio 5:1), di HP tampil 2:1 (dipotong tengah). */
+   ukuran desain 1600 × 600 px (rasio 8:3, mirip banner FAVO), di HP 2:1. */
 #site-announcement img {
     width: 100%;
     aspect-ratio: 2 / 1;
@@ -75,7 +75,7 @@ button:not(:disabled):active {
 
 @media (min-width: 640px) {
     #site-announcement img {
-        aspect-ratio: 5 / 1;
+        aspect-ratio: 8 / 3;
     }
 }
 
