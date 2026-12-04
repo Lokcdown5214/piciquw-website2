@@ -705,6 +705,46 @@ function bindHomeStatGlow() {
     card.addEventListener('pointerdown', moveGlow);
 }
 
+// Kalau login lewat provider (LINE) gagal di sisi Supabase, GoTrue mengembalikan
+// pengunjung ke situs dengan ?error=... / #error=... di URL. Sebelumnya pesan itu
+// diabaikan, jadi yang terlihat hanya tombol "Masuk" lagi dan login terasa berulang.
+function readOAuthRedirectError() {
+    const hash = new URLSearchParams(String(window.location.hash || '').replace(/^#/, ''));
+    const query = new URLSearchParams(window.location.search || '');
+    const pick = key => hash.get(key) || query.get(key) || '';
+
+    const code = pick('error_code') || pick('error');
+    if (!code) return '';
+
+    const description = pick('error_description').replace(/\+/g, ' ').trim();
+    return description || code;
+}
+
+// Bersihkan parameter error dari address bar supaya tidak menempel saat reload.
+// Hash hanya dibuang kalau memang berisi error, bukan token sesi yang valid.
+function clearOAuthErrorFromUrl() {
+    if (!window.history || !window.history.replaceState) return;
+    const url = new URL(window.location.href);
+    ['error', 'error_code', 'error_description', 'error_uri'].forEach(key => url.searchParams.delete(key));
+    if (/[#&]error(_code|_description)?=/.test(url.hash)) url.hash = '';
+    window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+}
+
+function showOAuthRedirectError() {
+    const message = readOAuthRedirectError();
+    if (!message) return;
+
+    clearOAuthErrorFromUrl();
+    openCustomerAuth('login');
+
+    const errorBox = document.getElementById('customer-auth-error');
+    if (errorBox) {
+        errorBox.textContent = 'Login gagal: ' + message;
+        errorBox.classList.remove('hidden');
+    }
+    showToast('Login gagal: ' + message, 'error');
+}
+
 async function initApp() {
     document.getElementById('year').textContent = new Date().getFullYear();
     splitHeroBrand();
@@ -723,6 +763,7 @@ async function initApp() {
 
     const { data: { session } } = await sb.auth.getSession();
     await applyAuthSession(session?.user);
+    showOAuthRedirectError();
 
     sb.auth.onAuthStateChange(async (event, session) => {
         await applyAuthSession(session?.user);
