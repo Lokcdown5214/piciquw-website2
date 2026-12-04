@@ -41,11 +41,11 @@
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.20.3/dist/xlsx.full.min.js"></script>
 
     <!-- Pengaturan aplikasi (dimuat di head agar siap sebelum halaman tampil) -->
-    <script src="js/config.js?v=16"></script>
+    <script src="js/config.js?v=17"></script>
     <script src="js/logo.js?v=2"></script>
     <!-- Stylesheet: css/tailwind.css adalah hasil build (`bun run build:css`), jangan diedit manual -->
-    <link rel="stylesheet" href="css/tailwind.css?v=31">
-    <link rel="stylesheet" href="css/style.css?v=9">
+    <link rel="stylesheet" href="css/tailwind.css?v=32">
+    <link rel="stylesheet" href="css/style.css?v=11">
 </head>
 <body class="text-slate-800 antialiased min-h-screen w-full flex flex-col selection:bg-lilac-200 selection:text-lilac-700 relative">
 
@@ -232,14 +232,7 @@
                 </span>
             </button>
 
-            <!-- Tombol buka/tutup menu, hanya di HP. Pilihan user diingat di perangkat ini. -->
-            <button type="button" id="nav-toggle" onclick="toggleMobileNav()" aria-controls="main-nav" aria-expanded="true" aria-label="Sembunyikan menu" title="Sembunyikan menu"
-                class="sm:hidden absolute right-3 top-3 w-10 h-10 rounded-full border-2 border-lilac-100 bg-white text-lilac-600 flex items-center justify-center shadow-sm transition hover:bg-lilac-50">
-                <span id="nav-toggle-icon-hide" class="flex"><i data-lucide="chevron-up" class="w-4 h-4"></i></span>
-                <span id="nav-toggle-icon-show" class="hidden"><i data-lucide="menu" class="w-4 h-4"></i></span>
-            </button>
-
-            <nav id="main-nav" aria-label="Menu Utama" class="grid grid-cols-2 sm:flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+            <nav id="main-nav" aria-label="Menu Utama" class="hidden sm:flex items-center gap-2 w-auto">
                 <button onclick="switchPage('home')" data-nav="home" class="nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-extrabold transition flex items-center gap-1 sm:gap-1.5 bg-lilac-500 text-white shadow-sm">
                     <i data-lucide="home" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i>
                     <span>Beranda</span>
@@ -269,7 +262,7 @@
     </header>
 
     <!-- Main Container -->
-    <main class="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-16 sm:pb-20">
+    <main class="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 pt-6 sm:pt-8 pb-28 sm:pb-20">
 
         <!-- Banner gagal memuat data (ditampilkan oleh showDataError() di js/app.js) -->
         <div id="data-error-banner" class="hidden max-w-6xl mx-auto mb-5 sm:mb-6 flex-col sm:flex-row items-center justify-between gap-3 p-4 rounded-3xl bg-rose-50 border-2 border-rose-300 text-rose-800">
@@ -301,6 +294,42 @@
                 </p>
             </div>
 
+            <!-- Sorotan produk: kartu bertumpuk ala photocard. Isinya diambil dari produk
+                 aktif di Marketplace (js/app.js: renderHomeCarousel), disembunyikan kalau kosong. -->
+            <section id="home-carousel" class="hidden" aria-label="Produk pilihan">
+                <div class="text-center max-w-2xl mx-auto mb-1">
+                    <h2 class="font-display font-black text-lg sm:text-2xl text-slate-800">Lagi banyak dicari ✨</h2>
+                    <p class="text-[11px] sm:text-sm text-slate-500 font-medium mt-0.5">Geser kartunya untuk lihat produk lain, tap untuk buka detailnya.</p>
+                </div>
+                <div class="photo-stack" id="home-stack"></div>
+                <div class="photo-cap" aria-live="polite">
+                    <div class="n" id="home-cap-name"></div>
+                    <div class="p" id="home-cap-price"></div>
+                    <div class="o" id="home-cap-orders"></div>
+                </div>
+                <div class="photo-seg" id="home-seg" role="tablist" aria-label="Pilih produk"></div>
+            </section>
+
+            <!-- Pencapaian PICIQUW. Angkanya diatur sekali di HOME_STATS (js/config.js) -->
+            <section class="grid grid-cols-3 gap-2.5 sm:gap-4" aria-label="Pencapaian PICIQUW">
+                <div class="col-span-3 rounded-3xl px-5 py-5 sm:px-7 sm:py-6 text-white bg-gradient-to-br from-lilac-600 via-purple-500 to-tosca-500 shadow-md">
+                    <p class="font-display font-black text-4xl sm:text-5xl leading-none tracking-tight"><span id="home-stat-orders">6.000</span>+</p>
+                    <p class="mt-1.5 text-xs sm:text-sm font-semibold text-white/85">Pesanan selesai</p>
+                </div>
+                <div class="rounded-3xl bg-white border-2 border-lilac-100 shadow-sm px-3 py-3.5 sm:px-5 sm:py-5 text-center">
+                    <p id="home-stat-testimonials" class="font-display font-black text-xl sm:text-3xl text-slate-800 leading-none">4.500</p>
+                    <p class="mt-1 text-[10px] sm:text-xs font-bold text-slate-500 leading-snug">Testimoni pembeli</p>
+                </div>
+                <div class="rounded-3xl bg-white border-2 border-lilac-100 shadow-sm px-3 py-3.5 sm:px-5 sm:py-5 text-center">
+                    <p id="home-stat-rating" class="font-display font-black text-xl sm:text-3xl text-slate-800 leading-none">5.0</p>
+                    <p class="mt-1 text-[10px] sm:text-xs font-bold text-slate-500 leading-snug">Rating Shopee</p>
+                    <p class="text-tosca-500 text-[10px] sm:text-sm tracking-[0.1em] mt-0.5">★★★★★</p>
+                </div>
+                <div class="rounded-3xl bg-white border-2 border-lilac-100 shadow-sm px-3 py-3.5 sm:px-5 sm:py-5 text-center">
+                    <p id="home-stat-since" class="font-display font-black text-xl sm:text-3xl text-slate-800 leading-none">2023</p>
+                    <p class="mt-1 text-[10px] sm:text-xs font-bold text-slate-500 leading-snug">Berdiri sejak</p>
+                </div>
+            </section>
 
             <!-- Admin Quick Overview Card (Only visible when Admin is logged in) -->
             <div id="home-admin-summary" class="hidden clean-card rounded-3xl p-5 sm:p-6 border-2 border-dashed border-lilac-400 bg-gradient-to-r from-lilac-50/80 to-tosca-50/80">
@@ -1969,7 +1998,7 @@
     </main>
 
     <!-- Footer -->
-    <footer class="relative z-10 mt-auto py-6 sm:py-8 px-4 sm:px-8 border-t-2 border-lilac-100 bg-white/90 backdrop-blur-md">
+    <footer class="relative z-10 mt-auto pt-6 pb-24 sm:py-8 px-4 sm:px-8 border-t-2 border-lilac-100 bg-white/90 backdrop-blur-md">
         <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4 text-xs text-slate-500 text-center sm:text-left">
             <div class="space-y-1">
                 <p class="font-medium">© <span id="year"></span> <strong class="text-lilac-600 font-extrabold">PICIQUW</strong>. All rights reserved.</p>
@@ -1991,6 +2020,37 @@
             </div>
         </div>
     </footer>
+
+    <!-- Navigasi bawah: tampil hanya di HP. Menu di header disembunyikan di layar kecil,
+         jumlah & tombol aktifnya disinkronkan di js/app.js (syncBottomNav). -->
+    <nav id="bottom-nav" aria-label="Navigasi bawah" class="bottom-nav sm:hidden">
+        <div class="bottom-nav-grid" id="bottom-nav-grid" style="grid-template-columns:repeat(5,minmax(0,1fr))">
+            <button type="button" data-bottom-nav="home" onclick="switchPage('home')" class="bottom-nav-item is-active">
+                <i data-lucide="home" class="w-5 h-5"></i>
+                <span>Beranda</span>
+            </button>
+            <button type="button" data-bottom-nav="layanan" onclick="switchPage('layanan')" class="bottom-nav-item">
+                <i data-lucide="layout-grid" class="w-5 h-5"></i>
+                <span>Layanan</span>
+            </button>
+            <button type="button" data-bottom-nav="market" onclick="switchPage('market')" class="bottom-nav-item">
+                <i data-lucide="store" class="w-5 h-5"></i>
+                <span>Marketplace</span>
+            </button>
+            <button type="button" data-bottom-nav="dashboard" id="bottom-nav-dashboard" onclick="switchPage('dashboard')" class="bottom-nav-item hidden">
+                <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+                <span>Dashboard</span>
+            </button>
+            <button type="button" data-bottom-nav="help" onclick="switchPage('help')" class="bottom-nav-item">
+                <i data-lucide="help-circle" class="w-5 h-5"></i>
+                <span>QnA</span>
+            </button>
+            <button type="button" data-bottom-nav="account" id="bottom-nav-account" onclick="handleAccountClick()" class="bottom-nav-item">
+                <i data-lucide="user-round" class="w-5 h-5"></i>
+                <span id="bottom-nav-account-label">Masuk</span>
+            </button>
+        </div>
+    </nav>
 
     <!-- ==================== MODALS ==================== -->
 
@@ -3420,6 +3480,6 @@
          supaya pengunjung tidak menjalankan versi lama dari cache browser. -->
     <script src="js/content.js?v=2" defer></script>
     <script src="js/vendor/qrcode.bundle.js?v=1" defer></script>
-    <script src="js/app.js?v=74" defer></script>
+    <script src="js/app.js?v=75" defer></script>
 </body>
 </html>

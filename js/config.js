@@ -46,6 +46,15 @@ const SIM_COUNTRY_RATES = {
     THAI: { name: 'Thailand', short: 'THAI', flag: 'th', symbol: '฿', currencyName: 'Baht', kurs: 460 }
 };
 
+// Angka pencapaian yang tampil di beranda (bagian kartu statistik).
+// Ubah di sini kalau angkanya berubah; tidak perlu menyentuh index.html.
+const HOME_STATS = {
+    ordersDone: 6000,   // pesanan selesai
+    testimonials: 4500, // jumlah testimoni pembeli
+    rating: 5.0,        // rating Shopee
+    since: 2023         // berdiri sejak
+};
+
 // Konfigurasi Denda Keterlambatan
 const GRACE_PERIOD_DAYS = 3;
 const LATE_FEE_PER_DAY = 2000;

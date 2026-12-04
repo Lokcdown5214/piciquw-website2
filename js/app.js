@@ -1367,6 +1367,7 @@ function setActiveNavPill(page) {
             ? 'nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-extrabold transition flex items-center gap-1 sm:gap-1.5 bg-lilac-500 text-white shadow-sm'
             : 'nav-pill justify-center whitespace-nowrap px-2.5 sm:px-4 py-2 rounded-full text-[11px] sm:text-sm font-bold transition flex items-center gap-1 sm:gap-1.5 text-slate-600 hover:bg-lilac-50';
     });
+    markBottomNavActive(page);
 }
 
 function switchPage(page, scrollTop = true) {
@@ -2637,6 +2638,8 @@ function renderAll() {
 
     renderAdminControls();
     renderHomeAdminSummary();
+    renderHomeStats();
+    renderHomeCarousel();
     renderCountryTabs();
     renderBatches();
     renderAdminInvoices();
@@ -2645,6 +2648,7 @@ function renderAll() {
     renderQnaPills();
     renderDashboard();
     renderAccountUI();
+    syncBottomNav();
     updateNavLayout();
     renderOrdersPage();
     renderTestimonials();
@@ -7491,6 +7495,239 @@ function getProductNameById(productId) {
 function reviewStarsHtml(rating) {
     const value = Math.max(1, Math.min(5, Number(rating) || 5));
     return `<span class="text-amber-500 tracking-tight" aria-label="${value} dari 5 bintang">${'★'.repeat(value)}<span class="text-slate-200">${'★'.repeat(5 - value)}</span></span>`;
+}
+
+// ==================== BERANDA: SOROTAN PRODUK, PENCAPAIAN & NAVIGASI BAWAH ====================
+// Sorotan produk memakai gaya kartu bertumpuk (photocard): kartu depan bisa di-tap
+// untuk buka detail, geser kiri/kanan atau klik titik untuk pindah kartu.
+// Angka pencapaian diatur sekali di HOME_STATS (js/config.js).
+const HOME_STACK_POSITIONS = [
+    'translate3d(0, 0, 0) rotate(0deg) scale(1)',
+    'translate3d(0, 16px, 0) rotate(-4deg) scale(.94)',
+    'translate3d(0, 30px, 0) rotate(4deg) scale(.88)'
+];
+const HOME_STACK_GRADIENTS = [
+    ['#d9c6ff', '#a8e6d6'],
+    ['#ffd1ec', '#cdb8ff'],
+    ['#bdf0e3', '#b9c7ff'],
+    ['#e6d3ff', '#9fe3d1'],
+    ['#ffe3f1', '#c9b6fa'],
+    ['#d7f0ff', '#e0d0ff']
+];
+const HOME_CAROUSEL_DELAY = 6000;
+
+let homeStackProducts = [];
+let homeStackIndex = 0;
+let homeStackKey = '';
+let homeStackTimer = null;
+let homeStackReduced = false;
+
+function renderHomeStats() {
+    if (typeof HOME_STATS !== 'object' || !HOME_STATS) return;
+    const set = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = value;
+    };
+    set('home-stat-orders', (Number(HOME_STATS.ordersDone) || 0).toLocaleString('id-ID'));
+    set('home-stat-testimonials', (Number(HOME_STATS.testimonials) || 0).toLocaleString('id-ID'));
+    set('home-stat-rating', (Number(HOME_STATS.rating) || 0).toFixed(1));
+    set('home-stat-since', String(HOME_STATS.since || ''));
+}
+
+function renderHomeCarousel() {
+    const section = document.getElementById('home-carousel');
+    const stack = document.getElementById('home-stack');
+    const seg = document.getElementById('home-seg');
+    if (!section || !stack || !seg) return;
+
+    // Produk terlaris dulu supaya kartu paling depan yang paling relevan.
+    const products = (typeof getMarketBaseProducts === 'function' ? getMarketBaseProducts() : [])
+        .slice()
+        .sort((a, b) => (Number(b.sold_count) || 0) - (Number(a.sold_count) || 0))
+        .slice(0, 6);
+
+    if (products.length === 0) {
+        section.classList.add('hidden');
+        stopHomeCarousel();
+        return;
+    }
+    section.classList.remove('hidden');
+
+    const key = products.map(product => product.id).join('|');
+    if (key !== homeStackKey) {
+        homeStackKey = key;
+        homeStackIndex = 0;
+        stack.innerHTML = products.map((product, index) => {
+            const image = safeHttpUrl(product.image_url);
+            const gradient = HOME_STACK_GRADIENTS[index % HOME_STACK_GRADIENTS.length];
+            const background = image
+                ? `background-image:url(&quot;${escapeHtml(image)}&quot;)`
+                : `background-image:linear-gradient(150deg, ${gradient[0]}, ${gradient[1]})`;
+            return `
+                <button type="button" class="photo-card" data-product-id="${escapeHtml(product.id)}" aria-label="Buka ${escapeHtml(product.name)}">
+                    <span class="photo-card-art" style="${background}">${escapeHtml(product.name || '')}</span>
+                </button>`;
+        }).join('');
+        seg.innerHTML = products.map((product, index) => `
+            <button type="button" data-home-dot="${index}" role="tab" aria-selected="false" aria-label="Produk ${index + 1}: ${escapeHtml(product.name || '')}"></button>`).join('');
+        initHomeCarousel();
+    }
+    homeStackProducts = products;
+
+    layoutHomeStack();
+    startHomeCarousel();
+}
+
+function layoutHomeStack() {
+    const cards = [...document.querySelectorAll('#home-stack .photo-card')];
+    const total = cards.length;
+    if (total === 0) return;
+    homeStackIndex = ((homeStackIndex % total) + total) % total;
+
+    cards.forEach((card, index) => {
+        const position = (index - homeStackIndex + total) % total;
+        card.style.zIndex = String(total - position);
+        card.style.transform = HOME_STACK_POSITIONS[Math.min(position, 2)];
+        card.style.opacity = position < 3 ? '1' : '0';
+        card.style.pointerEvents = position === 0 ? 'auto' : 'none';
+        card.tabIndex = position === 0 ? 0 : -1;
+        card.setAttribute('aria-hidden', position === 0 ? 'false' : 'true');
+    });
+
+    const product = homeStackProducts[homeStackIndex];
+    if (product) {
+        const name = document.getElementById('home-cap-name');
+        const price = document.getElementById('home-cap-price');
+        const orders = document.getElementById('home-cap-orders');
+        if (name) name.textContent = product.name || '';
+        if (price) price.textContent = 'Mulai ' + formatRupiah(product.price);
+        if (orders) {
+            const sold = Number(product.sold_count) || 0;
+            orders.textContent = sold > 0 ? `${sold.toLocaleString('id-ID')} pesanan` : 'Produk baru';
+        }
+    }
+
+    document.querySelectorAll('#home-seg button').forEach((dot, index) => {
+        const active = index === homeStackIndex;
+        dot.classList.toggle('is-active', active);
+        dot.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+}
+
+function stepHomeStack(direction = 1) {
+    if (homeStackProducts.length < 2) return;
+    homeStackIndex += direction;
+    layoutHomeStack();
+}
+
+function startHomeCarousel() {
+    stopHomeCarousel();
+    if (homeStackReduced || homeStackProducts.length < 2 || document.hidden) return;
+    homeStackTimer = setInterval(() => stepHomeStack(1), HOME_CAROUSEL_DELAY);
+}
+
+function stopHomeCarousel() {
+    if (homeStackTimer) clearInterval(homeStackTimer);
+    homeStackTimer = null;
+}
+
+// Dipanggil sekali saja: kartu dibuat ulang saat daftar produk berubah, tapi
+// elemen #home-stack tetap sama sehingga listener tidak dobel.
+function initHomeCarousel() {
+    const stack = document.getElementById('home-stack');
+    const seg = document.getElementById('home-seg');
+    if (!stack || stack.dataset.ready === '1') return;
+    stack.dataset.ready = '1';
+
+    homeStackReduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    let startX = 0;
+    let startY = 0;
+    let pointerId = null;
+    let suppressClick = false;
+
+    stack.addEventListener('pointerdown', event => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        startX = event.clientX;
+        startY = event.clientY;
+        pointerId = event.pointerId;
+        suppressClick = false;
+        stopHomeCarousel();
+    });
+
+    stack.addEventListener('pointerup', event => {
+        if (pointerId === null || event.pointerId !== pointerId) return;
+        pointerId = null;
+        const dx = event.clientX - startX;
+        const dy = event.clientY - startY;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+            // Geser = pindah kartu, jangan sekaligus membuka detail produk.
+            suppressClick = true;
+            stepHomeStack(dx < 0 ? 1 : -1);
+            setTimeout(() => { suppressClick = false; }, 350);
+        }
+        startHomeCarousel();
+    });
+
+    stack.addEventListener('pointercancel', () => {
+        pointerId = null;
+        suppressClick = false;
+        startHomeCarousel();
+    });
+
+    stack.addEventListener('click', event => {
+        if (suppressClick) return;
+        const card = event.target.closest('.photo-card');
+        if (!card) return;
+        const productId = card.dataset.productId;
+        if (productId && typeof openProductDetail === 'function') openProductDetail(productId);
+    });
+
+    if (seg) {
+        seg.addEventListener('click', event => {
+            const dot = event.target.closest('button[data-home-dot]');
+            if (!dot) return;
+            homeStackIndex = Number(dot.dataset.homeDot) || 0;
+            layoutHomeStack();
+            startHomeCarousel();
+        });
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopHomeCarousel();
+        else startHomeCarousel();
+    });
+}
+
+// Navigasi bawah HP: tombol yang tampil dan tombol aktif mengikuti menu header
+// (Dashboard hanya untuk admin, "Masuk" hilang setelah admin login).
+function markBottomNavActive(page) {
+    const subPages = ['tracker', 'billing', 'simulasi'];
+    let navKey = subPages.includes(page) ? 'layanan' : page;
+    if (navKey === 'orders') navKey = 'account';
+    document.querySelectorAll('[data-bottom-nav]').forEach(item => {
+        item.classList.toggle('is-active', item.dataset.bottomNav === navKey);
+    });
+}
+
+function syncBottomNav() {
+    const grid = document.getElementById('bottom-nav-grid');
+    if (!grid) return;
+
+    const dashboard = document.getElementById('bottom-nav-dashboard');
+    if (dashboard) dashboard.classList.toggle('hidden', !state.user);
+
+    const account = document.getElementById('bottom-nav-account');
+    if (account) account.classList.toggle('hidden', Boolean(state.user));
+
+    const accountLabel = document.getElementById('bottom-nav-account-label');
+    if (accountLabel) accountLabel.textContent = state.customer ? 'Pesanan' : 'Masuk';
+
+    // Jumlah kolom mengikuti tombol yang benar-benar tampil.
+    const visible = [...grid.querySelectorAll('[data-bottom-nav]')].filter(item => !item.classList.contains('hidden'));
+    grid.style.gridTemplateColumns = `repeat(${Math.max(visible.length, 1)}, minmax(0, 1fr))`;
+
+    markBottomNavActive(state.currentPage);
 }
 
 function renderTestimonials() {
