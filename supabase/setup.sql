@@ -1829,7 +1829,7 @@ $$;
 -- Hanya fungsi untuk website yang boleh dipanggil dari luar; fungsi bantu hanya dipakai di dalam database
 revoke all on function public.register_proof_upload(text)                          from public;
 revoke all on function public.can_delete_proof(text)                               from public;
-revoke all on function public.create_marketplace_order(jsonb, text, text, text)     from public;
+revoke all on function public.create_marketplace_order(jsonb, text, text, text, text) from public;
 revoke all on function public.request_client_key()                                  from public, anon, authenticated;
 revoke all on function public.check_lookup_throttle()                               from public, anon, authenticated;
 revoke all on function public.get_customer_invoice(text)                            from public;
@@ -1839,7 +1839,7 @@ revoke all on function public.server_now()                                      
 
 grant execute on function public.register_proof_upload(text)                         to anon, authenticated;
 grant execute on function public.can_delete_proof(text)                              to anon, authenticated;
-grant execute on function public.create_marketplace_order(jsonb, text, text, text)    to anon, authenticated;
+grant execute on function public.create_marketplace_order(jsonb, text, text, text, text) to anon, authenticated;
 grant execute on function public.get_customer_invoice(text)                            to anon, authenticated;
 grant execute on function public.set_customer_delivery_option(text, text)              to anon, authenticated;
 grant execute on function public.submit_customer_payment_proof(text, text, text, text, text) to anon, authenticated;
