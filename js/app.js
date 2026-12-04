@@ -663,8 +663,32 @@ function applySiteMetadata() {
     canonical.href = `${base}/`;
 }
 
+// Judul PICIQUW di beranda dipecah jadi per huruf supaya tiap huruf bisa
+// mengalirkan gradasi & muncul bergantian (efek dari mock, lihat .brand-letter
+// di css/style.css). Kalau JS gagal, teks "PICIQUW" tetap tampil apa adanya.
+function splitHeroBrand() {
+    const el = document.getElementById('hero-brand');
+    if (!el || el.dataset.split === 'true') return;
+    const text = (el.textContent || '').trim();
+    if (!text) return;
+
+    el.dataset.split = 'true';
+    el.setAttribute('aria-label', text);
+    el.textContent = '';
+
+    [...text].forEach((char, index) => {
+        const letter = document.createElement('span');
+        letter.className = 'brand-letter';
+        letter.setAttribute('aria-hidden', 'true');
+        letter.style.setProperty('--i', index);
+        letter.textContent = char;
+        el.appendChild(letter);
+    });
+}
+
 async function initApp() {
     document.getElementById('year').textContent = new Date().getFullYear();
+    splitHeroBrand();
     applyMobileNavState(readMobileNavHidden());
     renderQnaPills();
     renderQnaSection();
