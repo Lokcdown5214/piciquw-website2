@@ -8485,7 +8485,7 @@ function renderSiteAnnouncement() {
     // Banner bergambar: teks ditaruh di atas gambar dengan bayangan gelap di kiri.
     if (image) {
         bar.innerHTML = '<div class="relative w-full overflow-hidden">'
-            + '<img src="' + escapeHtml(image) + '" alt="Banner PICIQUW" class="w-full h-40 sm:h-60 object-cover">'
+            + '<img src="' + escapeHtml(image) + '" alt="Banner PICIQUW" class="w-full object-cover">'
             + '<div class="absolute inset-0 bg-gradient-to-r from-slate-900/90 via-slate-900/50 to-transparent flex items-center px-4 sm:px-8">'
             + '<div class="max-w-[78%] sm:max-w-[46%] space-y-2 sm:space-y-3">'
             + '<p class="text-white font-display font-black text-sm sm:text-2xl leading-snug drop-shadow">' + escapeHtml(message) + '</p>'
